@@ -6,6 +6,7 @@ import { newSecret, base32Encode, otpauthUri, verifyHotp, verifyTotp } from './o
 import { hashPin, checkPin, validPin, isLocked, registerFailure, registerSuccess } from './pin.mjs';
 import { maskPhone } from './redact.mjs';
 import { utcDay } from './executor.mjs';
+import { parseOfflineCmd } from './offline-cmd.mjs';
 
 export const DEFAULTS = {
   hotpWindow: 10,           // look-ahead: codes generated but never sent (lost SMS) do not break the counter
@@ -37,12 +38,19 @@ const T = { // replies: GSM-7 only (no a/e/i/o/u accents, n-tilde is fine) so ea
   pinWeak: 'PIN nuevo no valido: usa 4 a 6 digitos, no repetidos ni 1234.',
   rate: 'Demasiados mensajes. Espera unos minutos.',
   chainDown: 'Pasaje SMS no disponible ahora. No se cobro nada.',
+  // offline partial-signing fare (PSJ) + simple SALDO for enrolled numbers
+  offPaid: (label, left, slots) => `Pasaje pagado a ${label}. Te quedan ${left}. Pagos sin internet disponibles: ${slots}.`,
+  offBadSig: 'Firma invalida para ese pago. No se cobro nada.',
+  offUsed: 'Ese pago sin internet ya se uso. Conectate una vez para renovarlo. No se cobro de nuevo.',
+  offNoSlot: 'Ese pago sin internet no esta activo. Activalo en la app con internet.',
+  offNoFares: 'No te quedan pasajes. Recarga en la app.',
+  saldoSimple: (left, slots) => `Te quedan ${left} pasajes. Pagos sin internet disponibles: ${slots}.`,
 };
 export const REPLIES = T;
 
 const E = (code, extra = {}) => Object.assign(new Error(code), extra);
 
-export function createGateway({ store, executor, outbox, notifier, log = () => {}, clock = () => Math.floor(Date.now() / 1000), config = {} }) {
+export function createGateway({ store, executor, outbox, notifier, api = null, log = () => {}, clock = () => Math.floor(Date.now() / 1000), config = {} }) {
   const cfg = { ...DEFAULTS, ...config };
   const db = () => store.db;
   const locks = new Map();
@@ -156,9 +164,44 @@ export function createGateway({ store, executor, outbox, notifier, log = () => {
     for (const [k, v] of Object.entries(db().messages)) if (v.at < cut) delete db().messages[k];
   }
 
+  // ------------------------------------------------------------ offline signature path (PSJ / SALDO)
+  /** Online, once: link this phone to the rider's Solana key (the PSJ fare is still authorised by the rider's signature). */
+  function enrollOffline({ phone_e164, owner }) {
+    const phone = normalizePhone(phone_e164);
+    if (!phone) throw E('BAD_PHONE');
+    if (typeof owner !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(owner)) throw E('BAD_OWNER');
+    (db().psj ??= {})[store.phoneKey(phone)] = { owner, at: clock() };
+    store.save();
+    return { ok: true, phone: maskPhone(phone) };
+  }
+  async function processOffline(key, p) {
+    const link = db().psj?.[key];
+    if (!link) return { status: 'unknown_phone', reply: T.unknownPhone };
+    if (!api?.configured) return { status: 'chain_unavailable', reply: T.chainDown };
+    if (p.cmd === 'SALDO_SIMPLE') {
+      try {
+        const pass = await api.pass(link.owner);
+        return { status: 'saldo', reply: T.saldoSimple(pass.fares, pass.offline_slots ?? 0) };
+      } catch (e) { log('saldo.failed', { error: e.code }); return { status: 'chain_unavailable', reply: T.chainDown }; }
+    }
+    try {
+      const r = await api.redeem({ owner: link.owner, unit: p.unit, k: p.k, signature: p.signature });
+      log('fare.paid.offline', { unit: r.unit, k: p.k, signature: r.signature, duplicate: !!r.duplicate });
+      return { status: 'paid', reply: T.offPaid(`Unidad ${p.unit}`, r.fares_left ?? '?', r.offline_slots ?? '?'), signature: r.signature, explorer: r.explorer };
+    } catch (e) {
+      log('fare.offline.failed', { error: e.code });
+      const reply = e.code === 'BAD_SIGNATURE' ? T.offBadSig : e.code === 'SLOT_USED' || e.code === 'NONCE_USED' ? T.offUsed
+        : e.code === 'NO_SLOT' ? T.offNoSlot : e.code === 'NOT_ENOUGH_FARES' ? T.offNoFares : e.code === 'UNIT_NOT_FOUND' || e.code === 'UNIT_INACTIVE' ? T.unit
+        : e.code === 'API_UNAVAILABLE' ? T.chainDown : T.failed;
+      return { status: 'failed', reply, error: e.code };
+    }
+  }
+
   async function processSms(from, key, text, smsTs, msgId) {
     const rl = rateLimited(key);
     if (rl.limited) return { status: 'rate_limited', reply: rl.notify ? T.rate : null };
+    const off = parseOfflineCmd(text);
+    if (off && (off.cmd === 'PSJ' || db().psj?.[key])) return processOffline(key, off);
     const p = parseSms(text);
     log('sms.in', { from, cmd: p.cmd, error: p.error });
     if (p.cmd === 'AYUDA') return { status: 'help', reply: T.help };
@@ -225,5 +268,5 @@ export function createGateway({ store, executor, outbox, notifier, log = () => {
     return { status: 'paid', reply: T.paid(p.n, unit.label, left), signature: res.signature, explorer: res.explorer };
   }
 
-  return { addUnit, resolveUnit, enroll, handleInbound, config: cfg };
+  return { addUnit, resolveUnit, enroll, enrollOffline, handleInbound, config: cfg };
 }
