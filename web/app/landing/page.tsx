@@ -39,7 +39,7 @@ const STEPS = [
     pos: "50% 100%",
     alt: "Pantalla de Pasaje: ¡Plan comprado! +25 pasajes, con enlace al explorador de Solana devnet",
     title: "Compra tu plan",
-    text: "Entras con correo o Google (Pollar) o con tu billetera, y compras un plan de pasajes. La app siempre te dice cuántos te quedan.",
+    text: "Entras con correo o Google (Pollar) o con Coco Wallet, y compras un plan de pasajes. La app siempre te dice cuántos te quedan.",
   },
   {
     img: "/landing/4-pagado.png",

@@ -15,7 +15,18 @@ export class PasajeError extends Error {
   }
 }
 
+/** What the rider sees for ANY failure we do not have a friendly sentence for (owner 2026-11-28: no technical text,
+ *  codes, lamports or stack on screen; e.g. the relayer refusing a wallet-injected priority fee). */
+export const PAY_FAIL = "No se pudo completar el pago. No se te cobró nada. Intenta de nuevo.";
+
+/** A failure whose message is ALREADY plain Spanish written for the rider (shown as is). */
+export function userError(text: string): PasajeError {
+  return new PasajeError("http", "USER_TEXT", text);
+}
+
 const BY_CODE: Record<string, string> = {
+  PRIORITY_FEE_CAP: PAY_FAIL,
+  COMPUTE_BUDGET: PAY_FAIL,
   UNIT_NOT_FOUND: "Esa unidad no está registrada en Pasaje.",
   UNIT_INACTIVE: "Esa unidad no está activa ahora mismo.",
   BAD_UNIT_NAME: "El nombre de la unidad no es válido.",
@@ -48,12 +59,14 @@ export function messageFor(e: unknown): string {
   if (e instanceof PasajeError) {
     if (e.kind === "offline") return "Sin conexión con el servidor de Pasaje. Revisa tu internet e intenta de nuevo.";
     if (e.kind === "rejected") return "Cancelaste la firma en tu billetera. No se cobró nada.";
-    if (e.kind === "wallet") return e.message || "Tu billetera no pudo firmar. No se cobró nada.";
+    if (e.code === "USER_TEXT" && e.message) return e.message;
+    // wallet: Coco's own Spanish copy is shown; a raw wallet error (or a copy that carries a code) is not
+    if (e.kind === "wallet") return e.code !== "WALLET_ERROR" && e.message && !e.message.includes(e.code) ? e.message : "Tu billetera no pudo firmar. No se cobró nada.";
     // SPL Token error 1 = insufficient funds (the usual cause: not enough test USDC for the plan)
     if (e.code === "SIMULATION_FAILED" && /"Custom":1\}/.test(e.message)) return "No tienes USDC suficientes para este plan. Reclama tu kit de prueba (🎁) o recarga USDC y vuelve a intentar. No se cobró nada.";
-    return BY_CODE[e.code] ?? (e.message ? `Error: ${e.message}` : `Error ${e.status || ""}`.trim());
+    return BY_CODE[e.code] ?? PAY_FAIL;
   }
-  return e instanceof Error ? e.message : String(e);
+  return PAY_FAIL;
 }
 
 /** Classify a wallet signing error (user rejection vs other). */

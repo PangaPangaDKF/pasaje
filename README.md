@@ -15,9 +15,10 @@ screenshot cannot fake. No internet? The rider pays with a signed **SMS**.
 - Program: [`27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn`](https://explorer.solana.com/address/27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn?cluster=devnet) (devnet)
 - Test USDC mint (ours, devnet): `EGKsg3rAe1pnRsSRSwNebVSBZwkQspM8SFrW4ZLgfPkJ`
 
-`/jueces` walks you through 4 steps: **1)** sign in (email/Google via Pollar, Phantom/Solflare, or "try without a
-wallet"), **2)** claim the one-time test kit (5 test USDC = 25 fares + 0.01 SOL), **3)** buy the plan, **4)** pay Unit
-14 and watch `/chofer/14` light up. Open the driver page on a second device to see it live.
+`/jueces` walks you through 4 steps: **1)** sign in with email or Google (Pollar), **2)** one Pollar button creates
+your wallet, claims the one-time test kit (5 devnet USDC) and buys the 25-fare plan, **3)** pay Unit 14, **4)** watch
+`/chofer/14` light up. Open the driver page on a second device to see it live. Pasaje is not self-custody: riders buy
+their plan only through Pollar (email/Google) or Coco Wallet; the rider never needs SOL.
 
 > The services run on the team's PC behind a Cloudflare tunnel; the Vercel page proxies `/psj/*` to it. If the page says
 > the backend is unreachable, the PC is restarting — ping us.

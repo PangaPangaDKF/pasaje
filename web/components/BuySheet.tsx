@@ -1,6 +1,10 @@
 "use client";
-// "Comprar plan": choose a COUNT, the API quotes it from the chain, then
-//  - browser: the Solana wallet signs the API's tx (fee payer = relayer, 0 SOL) -> /pay/submit;
+// "Comprar plan" (owner 2026-11-28: Pasaje is NOT self-custody):
+//  - this phone's fare key ("device") -> ONLY the Pollar block (email/Google, Pollar wallet pays, fares credited here);
+//  - a connected external wallet -> a note + "Entrar con correo o Google" (disconnects it, opens Pollar);
+//  - Coco -> the Coco buy below, unchanged.
+// The plan buttons that buy with the user's own USDC exist ONLY in the hidden test mode (?modo=prueba):
+//  - test mode: the device key signs the API's tx (fee payer = relayer, 0 SOL) -> /pay/submit;
 //  - Coco: USDC transfer of the EXACT quoted amount to the rail's deposit address via MiniApp.sendTransaction, then the
 //    API's watcher credits the plan on Solana. If the API does not expose the Coco rail (or its network is not one Coco
 //    can send on), the sheet says "próximamente" honestly.
@@ -10,7 +14,9 @@ import { pasajeApi, type BuyOrder, type CocoOrder, type Rail } from "@/lib/api";
 import { PLANS, railChoices, DEFAULT_RAIL, COCO_RAIL } from "@/lib/plans";
 import { planSummary, explorerTx, clusterLabel, shortAddr } from "@/lib/format";
 import { FAUCET_BASE } from "@/lib/config";
-import { messageFor, PasajeError } from "@/lib/errors";
+import { messageFor, PasajeError, userError } from "@/lib/errors";
+import { readTestMode } from "@/lib/test-mode";
+import { usePollarEntry } from "./ConnectWallet";
 import { COCO_CHAINS, cocoBuyStatus, cocoErrorText, erc20TransferData, usdcExact } from "@/lib/coco";
 import type { Signer } from "./useSigner";
 import dynamic from "next/dynamic";
@@ -40,7 +46,7 @@ function LocalFaucet({ owner }: { owner: string }) {
       if (!r.ok) throw new Error(j.message || j.error || `HTTP ${r.status}`);
       setSt({ s: "ok", text: `Listo: tienes ${j.usdc ?? "10"} USDC de prueba (red local).` });
     } catch (e) {
-      setSt({ s: "error", text: `No se pudo: ${e instanceof Error ? e.message : String(e)}` });
+      setSt({ s: "error", text: "No se pudo enviar el USDC de prueba. Intenta de nuevo." });
     }
   }
   return (
@@ -59,6 +65,11 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
   const [railsErr, setRailsErr] = useState<string | null>(null);
   const api = pasajeApi(API_BASE);
   const inCoco = signer.kind === "coco";
+  const [testMode, setTestMode] = useState(false);
+  useEffect(() => setTestMode(readTestMode()), []);
+  const enterPollar = usePollarEntry();
+  // the UI may buy with plan buttons only inside Coco, or in the hidden test mode
+  const planButtons = inCoco || testMode;
 
   useEffect(() => {
     api.rails().then((r) => setRails(r.rails), (e) => setRailsErr(messageFor(e)));
@@ -71,7 +82,7 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
   const canBuy = inCoco ? coco.ok : choices.find((c) => c.id === DEFAULT_RAIL)?.selectable ?? false;
 
   async function choose(n: number) {
-    if (!signer.publicKey) return;
+    if (!signer.publicKey || !planButtons) return;
     setStep({ s: "quoting", fares: n });
     try {
       const order: Order = inCoco ? { rail: "coco", o: await api.cocoOrder(signer.publicKey, n) } : { rail: "solana", o: await api.buyIntent(signer.publicKey, n) };
@@ -84,8 +95,9 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
   async function sign(order: Order) {
     try {
       if (order.rail === "solana") {
+        if (!testMode) throw userError("Para comprar tu plan entra con correo o Google.");
         setStep({ s: "signing", order, label: "Firma en tu billetera…" });
-        if (!order.o.next.startsWith("sign")) throw new Error("El relayer no está configurado; esta compra necesitaría SOL para la comisión. No se cobró nada.");
+        if (!order.o.next.startsWith("sign")) throw userError("El servicio que paga la comisión no está disponible. No se cobró nada.");
         const signed = await signer.signTx(order.o.tx);
         setStep({ s: "signing", order, label: "Enviando a Solana…" });
         const r = await api.submit(signed);
@@ -130,7 +142,25 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
           <button className="icon-btn" type="button" onClick={onClose} aria-label="Cerrar">✕</button>
         </div>
 
-        {step.s === "plans" || step.s === "quoting" ? (
+        {(step.s === "plans" || step.s === "quoting") && !planButtons ? (
+          signer.kind === "device" ? (
+            pollarEnabled() && signer.publicKey ? (
+              <>
+                <p className="muted small">Entra con tu correo o Google: se crea tu billetera Pollar, recibes el kit de prueba y pagas el plan. Los pasajes quedan en este teléfono.</p>
+                <PollarBuy owner={signer.publicKey} onDone={onBought} />
+              </>
+            ) : (
+              <p className="note note--warn">La compra con correo o Google no está disponible ahora mismo. Intenta más tarde.</p>
+            )
+          ) : (
+            <>
+              <p className="note note--warn">Para comprar tu plan entra con correo o Google.</p>
+              <button className="btn btn--pay btn--block" type="button" onClick={() => void enterPollar()}>Entrar con correo o Google</button>
+            </>
+          )
+        ) : null}
+
+        {(step.s === "plans" || step.s === "quoting") && planButtons ? (
           <>
             <div className="plans">
               {PLANS.map((p) => (
