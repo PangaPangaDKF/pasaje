@@ -25,7 +25,7 @@ function DevnetNote({ wallet }: { wallet: string | null }) {
 export function ConnectWallet({ compact = false }: { compact?: boolean }) {
   const signer = useSigner();
   const { enableDevice, disableDevice, coco } = useSignerCtx();
-  const { connected, wallet } = useWallet();
+  const { connected, wallet, disconnect } = useWallet();
   const [env, setEnv] = useState<WalletEnv | null>(null);
   const [here, setHere] = useState("");
   useEffect(() => {
@@ -52,10 +52,14 @@ export function ConnectWallet({ compact = false }: { compact?: boolean }) {
       </div>
     );
   }
-  if (connected) {
+  if (connected || signer.kind === "wallet") {
+    // owner 2026-11-28: a connected wallet must LOOK connected (the adapter button said "Select Wallet" here)
     return (
       <div className="wallet-col">
-        <WalletMultiButton />
+        <div className="wallet-row">
+          <span className="chip chip--device">{signer.label ?? wallet?.adapter.name ?? "Billetera"} · {signer.publicKey ? shortAddr(signer.publicKey) : "conectada"}</span>
+          <button className="btn btn--ghost btn--small" type="button" onClick={() => void disconnect()}>Salir</button>
+        </div>
         {!compact ? <DevnetNote wallet={wallet?.adapter.name ?? env?.inWalletBrowser ?? null} /> : null}
       </div>
     );
