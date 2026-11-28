@@ -162,3 +162,15 @@ Rider home = 5 big buttons, nothing else:
 5. **Comprar plan** — 5 USDC = 25 pasajes; inside Coco Wallet pay with Coco (or the other rails when available).
 Plus a **support/guide bot** (chat bubble) that answers questions and reads the rider's fares.
 Driver page: unit QR, live green "Pasaje recibido" cards, scan offline QR. No other screens for the MVP.
+
+## OWNER NOTES 2026-11-28 (drivers online, app icon, x402)
+- DRIVERS HAVE INTERNET (phone data or a portable MiFi/hotspot router with its own SIM — "power bank" with signal): the
+  driver's phone shows the unit QR and receives the confirmation in the SAME driver page (SSE + vibration + sound).
+- Rider app: very big, clear buttons + a big fare counter ("Te quedan N"). It has its own ICON (PWA manifest icon / home
+  screen) and is openable from Coco Wallet (mini-app icon). Orders/payments can go over the phone network (SMS) when there
+  is little or no data: the rider chooses "pago sin internet" (SMS paid from saldo) or, with weak data, the tiny signed
+  payload over HTTP.
+- x402 (owner's idea, implementable): the messaging provider bills Pasaje PER MESSAGE with HTTP 402; Pasaje's agent pays
+  automatically in USDC from the plan revenue (machine-to-machine), instead of a manual Bs float. Demo: the mock
+  aggregator answers 402 with a price → Pasaje's agent pays on the local chain → retries → message processed; recorded as
+  provider_commission. Real x402 libs: @x402/core|svm|fetch|express 2.32.0, solana-mpp (SendAI). AFTER the MVP core.
