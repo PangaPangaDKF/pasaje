@@ -45,6 +45,29 @@ pay a fare the rider did not sign. The delegate/PIN path (sms-gateway) stays as 
 - Double spend is impossible on-chain (each nonce works once; fares_remaining is checked), but the driver only gets
   the on-chain confirmation once the SMS reaches the backend.
 
+## External wallet (Phantom / Solflare / MWA) — delegate mode (owner phone test 2026-11-28)
+An external wallet cannot sign offline (its in-app browser does not even load without data). The program already has
+the SMS delegate, so nothing on-chain changes:
+1. **Online, once:** the page creates a key in this browser (`web/lib/device-key.ts` slot `delegate`). `POST
+   /offline/delegate/intent {owner, delegate, max_fares_per_day=4}` returns an unsigned `set_sms_delegate` (fee payer =
+   relayer); the wallet signs it and it goes through `POST /pay/submit`. Then `POST /offline/setup {owner, ts, proof,
+   delegate}` with proof = the OWNER's `signMessage` over `PASAJE offline-setup|<owner>|<ts>`; the API refuses
+   (`409 DELEGATE_NOT_SET`) unless `FarePass.sms_delegate == delegate` on-chain, before any nonce rent is spent.
+2. **Offline:** the delegate signs `[AdvanceNonceAccount(relayer), sms_pay_fare(1, same fare_ref)]` on the OWNER's
+   pass (builder `mode: "delegate"`, byte parity api ↔ web). SMS `PSJ <unidad> D<k> <firma>` / QR `PSJ1.<owner>.<unit>.D<k>.<sig>`
+   (old `<k>` payloads parse as before).
+3. **Redeem:** the API reads `pass.sms_delegate` on-chain (a client-sent delegate is ignored), rebuilds the exact
+   bytes, verifies, pre-checks the per-day cap (`409 SMS_CAP`) and a revoked delegate (`409 NO_DELEGATE`).
+4. **Relayer:** a nonce tx is `[advance, pay_fare]` signed by the nonce owner, or `[advance, sms_pay_fare]` on the
+   nonce owner's pass with exactly one non-relayer signer; the program enforces delegate + cap.
+5. **"Quitar":** `revoke_sms_delegate` signed by the owner (same intent endpoint, `revoke: true`).
+
+Honest limits: the delegate key sits unencrypted in localStorage like the device key; whoever steals it can spend up
+to the cap per day until the owner presses «Quitar». The pass has ONE SMS delegate: authorising the phone replaces a
+backend PIN delegate (sms-gateway `PASAJE <unidad> <código>`) for that pass. The kit lives in the browser where it was
+prepared: prepare it in the browser you will open offline (Chrome + MWA on Android), not inside the wallet's in-app
+browser; offline, the page uses the last authorised owner's kit even with the wallet disconnected.
+
 ## Messaging provider that charges a commission in phone saldo (owner 2026-11-27)
 The rider uses ONLY phone signal (no data). A messaging provider (SMS aggregator with a **premium short code**,
 a.k.a. MO-billed premium SMS / carrier billing) charges each incoming message to the rider's prepaid saldo at a

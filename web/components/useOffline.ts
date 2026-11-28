@@ -3,13 +3,14 @@
 // offline kit (durable-nonce slots from POST /offline/setup + the unit list with payout accounts from GET /units) and
 // how many offline fares are left on this phone.
 import { useCallback, useEffect, useState } from "react";
-import { ed25519 } from "@noble/curves/ed25519";
 import type { Keypair } from "@solana/web3.js";
 import { API_BASE } from "@/lib/config";
 import { pasajeApi } from "@/lib/api";
 import { messageFor } from "@/lib/errors";
-import { b58encode } from "@/lib/base58";
-import { availableSlots, loadKit, markUsed, saveKit, setupMessage, usedSlots, type OfflineKit, type OfflineSlot } from "@/lib/offline";
+import { availableSlots, clearKit, kitMode, loadKit, markUsed, saveKit, setupMessage, usedSlots, type OfflineKit, type OfflineSlot } from "@/lib/offline";
+import { createDelegateKey, loadDelegateKey } from "@/lib/device-key";
+import { DELEGATE_CAP, LAST_DELEGATE_OWNER, kitFromSetup, prepareDelegateKit, revokeDelegate } from "@/lib/offline-delegate";
+import type { Signer } from "./useSigner";
 
 function store(): Storage | null {
   try {
@@ -37,8 +38,23 @@ export function useOnline(): { online: boolean; forced: boolean } {
   return { online, forced };
 }
 
-export function useOfflineKit(device: Keypair | null) {
-  const owner = device?.publicKey.toBase58() ?? null;
+/**
+ * The offline kit of the current signer:
+ *  - "device" (Billetera de este teléfono): the device key owns the pass and signs pay_fare itself (as before);
+ *  - "wallet" (Phantom / Solflare / MWA): the wallet authorises once a DELEGATE key kept in this browser
+ *    (set_sms_delegate, cap DELEGATE_CAP/day) and the delegate signs sms_pay_fare offline;
+ *  - no signer (offline, the external wallet is not connected): the kit of the last owner that authorised this phone,
+ *    so "Pagar sin internet" still works.
+ */
+export function useOfflineKit(signer: Signer) {
+  const [lastDelegateOwner, setLastDelegateOwner] = useState<string | null>(null);
+  const [delegateKey, setDelegateKey] = useState<Keypair | null>(null);
+  useEffect(() => {
+    const s = store();
+    setLastDelegateOwner(s?.getItem(LAST_DELEGATE_OWNER) || null);
+    setDelegateKey(s ? loadDelegateKey(s) : null);
+  }, []);
+  const owner = signer.kind === "device" || signer.kind === "wallet" ? signer.publicKey : signer.kind === null ? lastDelegateOwner : null;
   const [kit, setKit] = useState<OfflineKit | null>(null);
   const [used, setUsed] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -51,30 +67,37 @@ export function useOfflineKit(device: Keypair | null) {
       setUsed([]);
       return;
     }
-    setKit(loadKit(s, owner));
+    const k = loadKit(s, owner);
+    // without a connected signer only a delegate kit can be used (its key lives in this browser)
+    setKit(k && (signer.kind !== null || kitMode(k) === "delegate") ? k : null);
     setUsed(usedSlots(s, owner));
-  }, [owner]);
+  }, [owner, signer.kind]);
   useEffect(reload, [reload]);
 
   /** Online, once: K durable-nonce slots (signed challenge proves we hold the key) + the units and their payout accounts. */
   const prepare = useCallback(
     async () => {
-      if (!device || !owner) return;
+      if (!owner || (signer.kind !== "device" && signer.kind !== "wallet")) return;
       setBusy(true);
       setError(null);
       try {
-        const api = pasajeApi(API_BASE);
-        const ts = Math.floor(Date.now() / 1000);
-        const proof = b58encode(ed25519.sign(new TextEncoder().encode(setupMessage(owner, ts)), device.secretKey.slice(0, 32)));
-        const k = await api.offlineSetup({ owner, ts, proof });
-        if (k.owner !== owner) throw new Error("la API devolvió turnos de otra billetera");
-        const units = (await api.units()).filter((u) => u.active !== false && u.driver_token).map((u) => ({ name: u.name, route: u.route, driver_token: u.driver_token! }));
-        if (!units.length) throw new Error("no hay unidades activas para pagar sin internet");
         const s = store();
         if (!s) throw new Error("este navegador no deja guardar datos; el modo sin internet no funcionará");
-        const kit: OfflineKit = { owner, program: k.program, relayer: k.relayer, treasury: k.treasury, cluster: k.cluster, slots: k.slots, units, prepared_at: new Date().toISOString(),
-          ...(k.sms_number ? { sms_number: k.sms_number } : {}), ...(k.sms_cost_bs ? { sms_cost_bs: k.sms_cost_bs } : {}) };
-        saveKit(s, kit);
+        const api = pasajeApi(API_BASE);
+        let next: OfflineKit;
+        if (signer.kind === "device") {
+          const ts = Math.floor(Date.now() / 1000);
+          const proof = await signer.signMessage(setupMessage(owner, ts));
+          next = kitFromSetup(owner, await api.offlineSetup({ owner, ts, proof }), await api.units());
+        } else {
+          if (!signer.canSignMessage) throw new Error("tu billetera no permite firmar mensajes; usa «Billetera de este teléfono» para pagar sin internet");
+          const key = createDelegateKey(s);
+          setDelegateKey(key);
+          next = await prepareDelegateKit({ api, owner, delegate: key.publicKey.toBase58(), cap: DELEGATE_CAP, signTx: signer.signTx, signMessage: signer.signMessage });
+          s.setItem(LAST_DELEGATE_OWNER, owner);
+          setLastDelegateOwner(owner);
+        }
+        saveKit(s, next);
         reload();
       } catch (e) {
         setError(messageFor(e));
@@ -82,8 +105,29 @@ export function useOfflineKit(device: Keypair | null) {
         setBusy(false);
       }
     },
-    [device, owner, reload],
+    [owner, signer, reload],
   );
+
+  /** "Quitar" (external wallet): revoke the delegate on-chain, then forget the kit on this phone. */
+  const revoke = useCallback(async () => {
+    if (!owner || signer.kind !== "wallet") return;
+    setBusy(true);
+    setError(null);
+    try {
+      await revokeDelegate({ api: pasajeApi(API_BASE), owner, signTx: signer.signTx });
+      const s = store();
+      if (s) {
+        clearKit(s, owner);
+        if (s.getItem(LAST_DELEGATE_OWNER) === owner) s.removeItem(LAST_DELEGATE_OWNER);
+      }
+      setLastDelegateOwner((o) => (o === owner ? null : o));
+      reload();
+    } catch (e) {
+      setError(messageFor(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [owner, signer, reload]);
 
   const consume = useCallback(
     (slot: OfflineSlot) => {
@@ -94,6 +138,9 @@ export function useOfflineKit(device: Keypair | null) {
     [owner, reload],
   );
 
-  const available = kit ? availableSlots(kit, used) : [];
-  return { kit, available, busy, error, prepare, consume, reload };
+  const mode = kit ? kitMode(kit) : signer.kind === "wallet" ? "delegate" : "owner";
+  // the key that signs offline: the device key (owner mode) or the delegate key the kit was authorised for
+  const signingKey = !kit ? null : mode === "delegate" ? (delegateKey && delegateKey.publicKey.toBase58() === kit.delegate ? delegateKey : null) : signer.device;
+  const available = kit && signingKey ? availableSlots(kit, used) : [];
+  return { kit: signingKey ? kit : null, available, busy, error, prepare, revoke, consume, reload, mode, signingKey, owner };
 }

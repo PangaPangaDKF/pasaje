@@ -159,7 +159,7 @@ test("durable nonce: AdvanceNonceAccount only as ix 0, only on the relayer's non
   // offline fare_ref = sha256("pasaje-offline|" + nonce + "|" + nonce value)[0..16] (api/src/offline-builder.mjs)
   const offRef = createHash("sha256").update(`pasaje-offline|${nonceAcc.toBase58()}|${BLOCKHASH}`).digest().subarray(0, 16);
   const info = ok(build([advance(), payFare(user.publicKey, { ref: offRef })], { blockhash: BLOCKHASH }));
-  assert.deepEqual(info.nonceFlow, { nonce: nonceAcc.toBase58(), owner: user.publicKey.toBase58(), value: BLOCKHASH });
+  assert.deepEqual(info.nonceFlow, { nonce: nonceAcc.toBase58(), owner: user.publicKey.toBase58(), value: BLOCKHASH, mode: "owner", signer: user.publicKey.toBase58() });
   refused(build([advance(kp()), payFare()]), "NONCE"); // not a relayer nonce
   refused(build([advance(), payFare()]), "NONCE", { ...rules, nonceOwners: new Map() }); // offline disabled
   const other = Keypair.generate();

@@ -6,6 +6,10 @@
 //   ix0 = SystemProgram.AdvanceNonceAccount(nonce_k, authority = relayer)
 //   ix1 = pasaje pay_fare(fares = 1, fare_ref = sha256("pasaje-offline|" + nonce_k + "|" + nonce_value)[0..16])
 //         accounts: owner(rider, signer), config, pass, unit, driver_token, treasury, vault, token_program
+// mode "delegate" (an EXTERNAL wallet owns the pass and authorised a device key once online with set_sms_delegate):
+//   ix1 = pasaje sms_pay_fare(fares = 1, same fare_ref), accounts: delegate (signer), config, pass (of the OWNER), unit,
+//         driver_token, treasury, vault, token_program — signed by the delegate; the program enforces
+//         pass.sms_delegate == delegate and the owner's per-day cap.
 // The phone needs, while offline: rider key, relayer pubkey, nonce_k address + value (GET /offline/slots), treasury
 // (same response), and the unit's name + driver_token (cached unit list or the driver's QR; the program checks
 // driver_token == unit.driver_token, so a forged QR cannot redirect the fare).
@@ -17,6 +21,9 @@ export const DEFAULT_PROGRAM_ID = "27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn"
 export const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const enc = new TextEncoder();
 const PAY_FARE_DISC = sha256(enc.encode("global:pay_fare")).subarray(0, 8);
+const SMS_PAY_FARE_DISC = sha256(enc.encode("global:sms_pay_fare")).subarray(0, 8);
+/** Offline signing modes: "owner" = the pass owner's device key signs pay_fare; "delegate" = its SMS delegate signs sms_pay_fare. */
+export const OFFLINE_MODES = Object.freeze(["owner", "delegate"]);
 const UNIT_RE = /^[A-Za-z0-9 -]+$/;
 
 /** lib.rs normalize_name: strict charset, trim, collapse spaces, ASCII lowercase. */
@@ -84,18 +91,21 @@ export function offlineFareRef(nonceAccount, nonceValue) {
  * Builds the exact offline fare message. Returns { message (TransactionMessage v0 compiled), bytes (Uint8Array to sign) }.
  * Inputs are plain strings (base58) so the phone can store them as JSON.
  */
-export function buildOfflineFare({ programId = DEFAULT_PROGRAM_ID, relayer, rider, nonceAccount, nonceValue, unitName, driverToken, treasury }) {
+export function buildOfflineFare({ programId = DEFAULT_PROGRAM_ID, relayer, rider, nonceAccount, nonceValue, unitName, driverToken, treasury, mode = "owner", delegate }) {
+  if (!OFFLINE_MODES.includes(mode)) throw new Error(`offline mode must be one of ${OFFLINE_MODES.join(", ")}`);
+  if (mode === "delegate" && !delegate) throw new Error("mode delegate needs the delegate public key");
   const P = pdas(programId);
   const relayerPk = new PublicKey(relayer), riderPk = new PublicKey(rider), noncePk = new PublicKey(nonceAccount);
+  const signerPk = mode === "delegate" ? new PublicKey(delegate) : riderPk;
   const advance = SystemProgram.nonceAdvance({ noncePubkey: noncePk, authorizedPubkey: relayerPk });
   const data = new Uint8Array(8 + 1 + 16);
-  data.set(PAY_FARE_DISC, 0);
+  data.set(mode === "delegate" ? SMS_PAY_FARE_DISC : PAY_FARE_DISC, 0);
   data[8] = 1;
   data.set(offlineFareRef(noncePk, nonceValue), 9);
   const pay = new TransactionInstruction({
     programId: P.programId,
     keys: [
-      { pubkey: riderPk, isSigner: true, isWritable: false },
+      { pubkey: signerPk, isSigner: true, isWritable: false },
       { pubkey: P.config, isSigner: false, isWritable: true },
       { pubkey: P.pass(riderPk), isSigner: false, isWritable: true },
       { pubkey: P.unit(unitName), isSigner: false, isWritable: true },
@@ -115,7 +125,7 @@ export function signOffline(bytes, secretKey) {
   const seed = Uint8Array.from(secretKey).subarray(0, 32);
   return b58encode(ed25519.sign(bytes, seed));
 }
-/** Server side: strict RFC 8032 verification against the frozen bytes and the expected rider. */
+/** Server side: strict RFC 8032 verification against the frozen bytes and the expected signer (rider, or the on-chain delegate). */
 export function verifyOffline(bytes, signatureB58, rider) {
   try {
     const sig = decodeSignature(signatureB58);
@@ -124,21 +134,24 @@ export function verifyOffline(bytes, signatureB58, rider) {
   } catch { return false; }
 }
 
-/** The ONE SMS the phone sends (GSM-7 safe, < 160 chars): "PSJ <unit> <k> <signature base58>" (unit may contain spaces). */
-export const smsBody = ({ unitName, k, signature }) => `PSJ ${normalizeUnit(unitName)} ${k} ${signature}`;
-/** Signed-QR payload the DRIVER's page scans: "PSJ1.<rider>.<unit with spaces as _>.<k>.<signature>". */
-export const qrPayload = ({ rider, unitName, k, signature }) => `PSJ1.${new PublicKey(rider).toBase58()}.${normalizeUnit(unitName).replace(/ /g, "_")}.${k}.${signature}`;
+/** Slot token of the SMS / QR: "<k>" (owner mode, the original format) or "D<k>" (delegate mode). */
+const slotToken = (k, mode) => `${mode === "delegate" ? "D" : ""}${k}`;
+/** The ONE SMS the phone sends (GSM-7 safe, <= 160 chars): "PSJ <unit> [D]<k> <signature base58>" (unit may contain spaces). */
+export const smsBody = ({ unitName, k, signature, mode = "owner" }) => `PSJ ${normalizeUnit(unitName)} ${slotToken(k, mode)} ${signature}`;
+/** Signed-QR payload the DRIVER's page scans: "PSJ1.<owner>.<unit with spaces as _>.[D]<k>.<signature>". */
+export const qrPayload = ({ rider, unitName, k, signature, mode = "owner" }) => `PSJ1.${new PublicKey(rider).toBase58()}.${normalizeUnit(unitName).replace(/ /g, "_")}.${slotToken(k, mode)}.${signature}`;
 export const OFFLINE_K = 5; // slots per rider (api/src/offline.mjs K_SLOTS, relayer MAX_SLOTS)
+/** -> {owner, unit, k, signature} (owner mode; old payloads) or {..., mode: "delegate"} for "D<k>"; null when malformed. */
 export function parseQrPayload(s) {
   const str = String(s ?? "").trim();
   if (str.length > 200) return null;
-  const m = /^PSJ1\.([1-9A-HJ-NP-Za-km-z]{32,44})\.([A-Za-z0-9_-]{1,32})\.(\d)\.([1-9A-HJ-NP-Za-km-z]{64,88})$/.exec(str);
+  const m = /^PSJ1\.([1-9A-HJ-NP-Za-km-z]{32,44})\.([A-Za-z0-9_-]{1,32})\.(D?)(\d)\.([1-9A-HJ-NP-Za-km-z]{64,88})$/.exec(str);
   if (!m) return null;
-  const k = Number(m[3]);
+  const k = Number(m[4]);
   let unit;
   try { unit = normalizeUnit(m[2].replace(/_/g, " ")); } catch { return null; }
-  if (!isPubkey(m[1]) || k >= OFFLINE_K || !decodeSignature(m[4])) return null;
-  return { owner: m[1], unit, k, signature: m[4] };
+  if (!isPubkey(m[1]) || k >= OFFLINE_K || !decodeSignature(m[5])) return null;
+  return { owner: m[1], unit, k, signature: m[5], ...(m[3] ? { mode: "delegate" } : {}) };
 }
 
 /** Setup challenge (web/lib/offline.ts setupMessage): proves the caller holds the rider key before any rent is spent. */

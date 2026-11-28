@@ -10,7 +10,7 @@ export function createApiClient({ url = process.env.PASAJE_API_URL || null, fetc
   }
   return {
     configured: !!base,
-    redeem: ({ owner, unit, k, signature }) => call('POST', '/offline/redeem', { owner, unit, k, signature, channel: 'sms' }),
+    redeem: ({ owner, unit, k, signature, mode }) => call('POST', '/offline/redeem', { owner, unit, k, signature, channel: 'sms', ...(mode ? { mode } : {}) }),
     pass: (owner) => call('GET', `/pass/${encodeURIComponent(owner)}`),
   };
 }

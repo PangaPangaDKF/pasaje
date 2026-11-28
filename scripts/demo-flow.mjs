@@ -2,7 +2,8 @@
 // Pasaje demo flow — runs FOR REAL against the local validator + relayer + api + notifier + sms-gateway started by
 // scripts/local-demo.sh. Prints a PASS/FAIL table with timings and exits non-zero on any failure.
 // Steps: (1) buy plan 5 USDC -> 25 · (2) pay 1 fare by the unit QR URL, driver SSE latency, rider SOL 0 · (3) Coco-style
-// EVM payment (secp256k1 + pay_fare_evm) · (4) OFFLINE by SMS through the mock aggregator · (5) OFFLINE signed QR relayed
+// EVM payment (secp256k1 + pay_fare_evm) · (4) OFFLINE by SMS through the mock aggregator · (4c) OFFLINE with an external
+// wallet (the owner authorises a delegate key once; the delegate signs sms_pay_fare offline) · (5) OFFLINE signed QR relayed
 // by the driver page · (6) SALDO by SMS. Extra guards: replayed SMS does not charge twice; forged QR refused.
 import { readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -210,6 +211,62 @@ await step("4b replayed SMS (new provider id) does not charge twice", async () =
   expect(p.mensaje === left(23), `charged again: "${p.mensaje}"`);
   expect(/ya estaba registrado/.test(mo.reply ?? ""), `reply "${mo.reply}"`);
   return { saw: p.mensaje, reply: mo.reply };
+});
+
+await step("4c OFFLINE with an external wallet: owner authorises a delegate once, delegate signs offline, SMS", async () => {
+  // Phantom/Solflare stand-in: a separate owner (0 SOL) whose pass the rail operator credits; it never signs offline.
+  const wallet = web3.Keypair.generate();
+  const wOwner = wallet.publicKey.toBase58();
+  const railRef = randomBytes(32);
+  await web3.sendAndConfirmTransaction(conn, new web3.Transaction().add(creditPackIx({ operator: operator.publicKey, mint: local.mint, kind: KIND.SOLANA, owner: wOwner, fares: 25, railRef })), [operator], { commitment: "confirmed" });
+  expect((await passOf(wOwner)).fares === "25", "external-wallet pass not credited");
+  const wPass = (await passOf(wOwner)).pass;
+  // the delegate key the page keeps in this browser (lib/device-key.ts slot "delegate")
+  const delegate = web3.Keypair.generate();
+  const D = delegate.publicKey.toBase58();
+  // --- ONLINE, once: the wallet signs set_sms_delegate(delegate, 4); the relayer pays the fee ---
+  const it = await post(`${API}/offline/delegate/intent`, { owner: wOwner, delegate: D });
+  expect(it.max_fares_per_day === 4 && it.fee_payer && it.fee_payer !== wOwner, `intent cap ${it.max_fares_per_day} / fee payer ${it.fee_payer}`);
+  const wSign = (b64) => { const tx = web3.VersionedTransaction.deserialize(Buffer.from(b64, "base64")); tx.sign([wallet]); return Buffer.from(tx.serialize()).toString("base64"); };
+  const auth = await post(`${API}/pay/submit`, { tx: wSign(it.tx) });
+  // setup: authenticated by the OWNER's signMessage over the existing challenge, plus the delegate (checked on-chain)
+  const ts = Math.floor(Date.now() / 1000);
+  const notOwner = await post(`${API}/offline/setup`, { owner: wOwner, k: 2, ts, proof: signSetup(wOwner, ts, delegate.secretKey), delegate: D }).then(() => null, (e) => e.status);
+  expect(notOwner === 401, `setup proved by the delegate instead of the owner not refused (${notOwner})`);
+  let wSetup = null;
+  for (let i = 0; i < 5 && !wSetup; i++) {
+    wSetup = await post(`${API}/offline/setup`, { owner: wOwner, k: 2, ts, proof: signSetup(wOwner, ts, wallet.secretKey), delegate: D })
+      .catch((e) => { if (e.body?.error !== "DELEGATE_NOT_SET" || i === 4) throw e; return new Promise((ok) => setTimeout(() => ok(null), 1500)); });
+  }
+  expect(wSetup.mode === "delegate" && wSetup.delegate === D && wSetup.sms_max_per_day === 4, `setup mode ${wSetup.mode} delegate ${wSetup.delegate}`);
+  const PHONE2 = `+58414${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+  await post(`${SMS}/enroll-offline`, { phone_e164: PHONE2, owner: wOwner }, { authorization: enrollBearer });
+  // --- phone OFFLINE: the DELEGATE signs [AdvanceNonce, sms_pay_fare] with stored data only ---
+  const s = wSetup.slots.find((x) => x.k === 0);
+  const fare = { programId: wSetup.program, relayer: wSetup.relayer, rider: wOwner, nonceAccount: s.address, nonceValue: s.value,
+    unitName: local.unit, driverToken: unitCache.driver_token, treasury: wSetup.treasury, mode: "delegate", delegate: D };
+  const text = smsBody({ unitName: local.unit, k: 0, signature: signOffline(buildOfflineFare(fare).bytes, delegate.secretKey), mode: "delegate" });
+  expect(text.length <= 160 && / D0 /.test(text), `delegate SMS "${text.slice(0, 24)}…" (${text.length} chars)`);
+  // a key the owner never authorised cannot pay (the API reads the delegate from the FarePass on-chain)
+  const evil = web3.Keypair.generate();
+  const forged = qrPayload({ rider: wOwner, unitName: local.unit, k: 0, signature: signOffline(buildOfflineFare({ ...fare, delegate: evil.publicKey.toBase58() }).bytes, evil.secretKey), mode: "delegate" });
+  const bad = await post(`${API}/driver/relay-qr`, { payload: forged }).then(() => null, (e) => e.status);
+  expect(bad === 401, `unauthorised delegate not refused (${bad})`);
+  const from = driver.count;
+  const t0 = performance.now();
+  const mo = await post(`${SMS}/aggregator/mo`, { from: PHONE2, text });
+  const ev = await driver.next(wPass, from);
+  const p = await passOf(wOwner);
+  expect(mo.inbound.body.status === "paid", `gateway status ${mo.inbound.body.status}`);
+  expect(p.fares === "24", `external-wallet pass: got ${p.fares} fares (expected 25 - 1)`);
+  // replay of the same SMS (new provider id): never charged twice
+  const again = await post(`${SMS}/aggregator/mo`, { from: PHONE2, text });
+  const p2 = await passOf(wOwner);
+  expect(p2.fares === "24", `replay charged again: ${p2.fares}`);
+  expect(/ya estaba registrado/.test(again.reply ?? ""), `replay reply "${again.reply}"`);
+  expect((await solOf(wOwner)) === 0, "external-wallet owner SOL is not 0");
+  return { saw: `wallet pass ${wOwner.slice(0, 8)}…: ${p.mensaje} (delegate ${D.slice(0, 6)}…, cap 4/day)`, sms_chars: text.length, authorize_sig: auth.signature,
+    unauthorised_delegate: "401 refused", replay: "not charged", sse_ms_from_sms: Math.round(ev.at - t0), sig: mo.inbound.body.signature };
 });
 
 await step("5 OFFLINE: signed QR relayed by the driver's page", async () => {

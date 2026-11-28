@@ -6,7 +6,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { createHash } from "node:crypto";
 import {
   PROGRAM_ID, SECP256K1_PROGRAM_ID, COMPUTE_BUDGET_PROGRAM_ID, SYSTEM_PROGRAM_ID, SPONSORED, SCHEMAS,
-  LAMPORTS_PER_SIGNATURE, DEFAULT_CU_PER_IX, SYSVAR_RECENT_BLOCKHASHES_ID, SYSTEM_ADVANCE_NONCE,
+  LAMPORTS_PER_SIGNATURE, DEFAULT_CU_PER_IX, SYSVAR_RECENT_BLOCKHASHES_ID, SYSTEM_ADVANCE_NONCE, KIND_SOLANA, farePassPda,
 } from "./constants.mjs";
 
 export class RelayError extends Error {
@@ -31,7 +31,8 @@ export const DEFAULT_RULES = Object.freeze({
   passRentLamports: null,
   // Durable-nonce accounts this relayer created and is the authority of: Map(nonce base58 -> rider base58).
   // AdvanceNonceAccount is accepted ONLY as instruction 0, ONLY on one of these, ONLY before exactly one pay_fare
-  // signed by that same rider (offline fares, OFFLINE_FIRMA_PARCIAL.md). Empty = offline fares disabled.
+  // signed by that same rider, or one sms_pay_fare on that rider's pass signed by one key (its SMS delegate, checked
+  // on-chain) (offline fares, OFFLINE_FIRMA_PARCIAL.md). Empty = offline fares disabled.
   nonceOwners: new Map(),
 });
 
@@ -205,14 +206,22 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
   let nonceFlow = null;
   if (advances.length) {
     const a = advances[0];
-    if (flow.name !== "pay_fare" || ixs.length !== 2 || flow.index !== 1) refuse("NONCE", "a nonce advance must be followed by exactly one pay_fare and nothing else");
-    if (!hasUser || nSig !== 2 || !keys[USER].equals(new PublicKey(a.owner))) refuse("NONCE", "this nonce account belongs to another rider");
+    // two offline shapes: [advance, pay_fare] signed by the pass OWNER (device key), or [advance, sms_pay_fare] signed by the
+    // pass's SMS DELEGATE (a device key an external-wallet owner authorised online); the program checks the delegate.
+    const mode = flow.name === "pay_fare" ? "owner" : flow.name === "sms_pay_fare" ? "delegate" : null;
+    if (!mode || ixs.length !== 2 || flow.index !== 1) refuse("NONCE", "a nonce advance must be followed by exactly one pay_fare / sms_pay_fare and nothing else");
+    if (!hasUser || nSig !== 2) refuse("NONCE", "an offline fare has exactly one signer besides the relayer");
+    const ownerPk = new PublicKey(a.owner);
+    if (mode === "owner" && !keys[USER].equals(ownerPk)) refuse("NONCE", "this nonce account belongs to another rider");
+    if (mode === "delegate" && !keys[flow.acc[2]].equals(farePassPda(KIND_SOLANA, ownerPk.toBuffer()))) {
+      refuse("NONCE", "this nonce account belongs to another rider (the fare must spend the nonce owner's pass)");
+    }
     // the canonical offline fare (api/src/offline-builder.mjs): 1 fare, no reference account, fare_ref bound to this nonce
     const ref = createHash("sha256").update(`pasaje-offline|${a.nonce}|${msg.recentBlockhash}`).digest().subarray(0, 16);
     if (flow.acc.length !== schema.accounts || flow.data[8] !== 1 || !flow.data.subarray(9, 25).equals(ref)) {
       refuse("NONCE", "an offline fare must be exactly 1 fare with the fare_ref of its nonce and no reference account");
     }
-    nonceFlow = { nonce: a.nonce, owner: a.owner, value: msg.recentBlockhash };
+    nonceFlow = { nonce: a.nonce, owner: a.owner, value: msg.recentBlockhash, mode, signer: keys[USER].toBase58() };
   }
   let rentSponsor = null;
   if (transfers.length) {
