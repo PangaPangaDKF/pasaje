@@ -16,6 +16,15 @@ import { unitSlug } from "@/lib/unit";
 
 type Live = "connecting" | "live" | "reconnecting";
 
+function BellIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-4px", marginRight: 6 }}>
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </svg>
+  );
+}
+
 function beep(ctx: AudioContext) {
   const t = ctx.currentTime;
   for (const [f, d] of [[880, 0], [1320, 0.16]] as const) {
@@ -169,6 +178,8 @@ export function DriverPanel({ unitName }: { unitName: string }) {
   }
 
   const sum = totals(cards);
+  // "verificado en Solana" only when the API is reachable AND reports a real chain (cards from history included).
+  const chainOk = apiHealth.state === "up" && !simulated;
   const qrValue = origin ? payUrl(origin, unit?.name ?? unitName) : "";
 
   return (
@@ -196,7 +207,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
       </section>
 
       {!alerts.on ? (
-        <button className="btn btn--pay btn--block" type="button" onClick={enableAlerts}>🔔 Activar avisos</button>
+        <button className="btn btn--pay btn--block" type="button" onClick={enableAlerts}><BellIcon /> Activar avisos</button>
       ) : (
         <p className="note note--ok">
           Avisos activos: sonido y vibración{alerts.perm === "granted" ? " + notificaciones" : alerts.perm === "denied" ? " (notificaciones bloqueadas en el navegador)" : ""}. Deja esta pantalla abierta.
@@ -223,7 +234,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
           <p className="muted center">Aún no hay pasajes hoy. Cuando un pasajero pague, aparece aquí al instante.</p>
         ) : (
           cards.map((c) => (
-            <article key={c.key} className={`fare ${flash === c.key ? "fare--new" : ""} ${c.verified ? "" : "fare--sim"}`}>
+            <article key={c.key} className={`fare ${flash === c.key ? "fare--new" : ""} ${c.verified && chainOk ? "" : "fare--sim"}`}>
               <div className="fare__head">
                 <span className="fare__title">{c.title}</span>
                 <span className="fare__ago">{agoText(c.confirmedAtMs, now)}</span>
@@ -232,7 +243,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
                 pasajero <b>{c.alias}</b>
                 {c.amountUsdc ? ` · ${c.amountUsdc} USDC` : ""}
               </p>
-              <p className="fare__ok">{c.verifiedText}</p>
+              <p className="fare__ok">{c.verified && chainOk ? c.verifiedText : apiHealth.state === "up" ? "Simulado · modo demo (no es una transacción real)" : "Sin verificar: no hay conexión con la API"}</p>
             </article>
           ))
         )}

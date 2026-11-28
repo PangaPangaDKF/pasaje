@@ -25,7 +25,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
   const [unit, setUnit] = useState<UnitInfo | null>(null);
   const [unitErr, setUnitErr] = useState<string | null>(null);
   const [st, setSt] = useState<State>({ s: "ready" });
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ status: string; simulated: boolean } | null>(null);
   const api = pasajeApi(API_BASE);
 
   const loadUnit = useCallback(() => {
@@ -72,7 +72,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
         try {
           const ps = await pasajeApi(API_BASE).payStatus(ref);
           if (!alive) return;
-          setConfirm(ps.status);
+          setConfirm({ status: ps.status, simulated: ps.simulated === true || st.s === "done" && st.simulated === true });
           if (/confirmed|finalized|failed/.test(ps.status)) return;
         } catch (e) {
           if (e instanceof PasajeError && e.status === 404) return setConfirm(null); // endpoint not shipped yet
@@ -97,13 +97,23 @@ export function PayFlow({ unitName }: { unitName: string }) {
           <p className="success__unit">{st.unitName}{unit?.route ? ` · ${unit.route}` : ""}</p>
           <p className="success__left">Te quedan <b>{pasajesText(left)}</b></p>
           {st.simulated ? (
-            <p className="note note--demo">Modo demo: transacción simulada, no va a devnet{st.sig ? ` · tx local ${st.sig.slice(0, 8)}…` : ""}.</p>
+            <p className="note note--demo">Modo demo: transacción simulada, no va a devnet{st.sig ? ` · tx local ${st.sig.slice(0, 8)}…` : ""}</p>
           ) : st.sig ? (
             <a className="link" href={explorerTx(st.sig)} target="_blank" rel="noreferrer">Ver en el explorador (devnet) ↗</a>
           ) : (
             <p className="note note--warn">El relayer no devolvió la firma de la transacción.</p>
           )}
-          {confirm ? <p className={`chip ${/confirmed|finalized/.test(confirm) ? "chip--ok" : ""}`}>{/confirmed|finalized/.test(confirm) ? "✓ Confirmado en Solana" : confirm === "failed" ? "La red rechazó el pago" : "Confirmando en Solana…"}</p> : null}
+          {confirm ? (
+            <p className={`chip ${/confirmed|finalized/.test(confirm.status) ? (confirm.simulated ? "chip--demo" : "chip--ok") : ""}`}>
+              {/confirmed|finalized/.test(confirm.status)
+                ? confirm.simulated
+                  ? "Confirmado por el servidor demo (simulado)"
+                  : "✓ Confirmado en Solana"
+                : confirm.status === "failed"
+                  ? "La red rechazó el pago"
+                  : "Confirmando en Solana…"}
+            </p>
+          ) : null}
           <p className="muted small">El chofer recibe el aviso en su teléfono en segundos.</p>
           <Link className="btn btn--primary btn--block btn--big" href="/">Listo</Link>
         </div>

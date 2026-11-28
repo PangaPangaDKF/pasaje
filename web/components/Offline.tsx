@@ -46,7 +46,7 @@ export function OfflinePanel({ signer, off, onUseDevice }: { signer: Signer; off
         <p className="muted small">Prepara tus pagos mientras tienes internet. Después pagas sin datos, con un SMS desde tu saldo.</p>
       )}
       {!off.kit ? (
-        <input className="input" inputMode="tel" placeholder="Tu número (para el SMS), opcional" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
+        <input className="input" inputMode="tel" placeholder="Tu teléfono para SMS (opcional)" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
       ) : null}
       <button className="btn btn--secondary btn--block" type="button" disabled={off.busy} onClick={() => off.prepare(phone.trim() || undefined)}>
         {off.busy ? "Preparando…" : off.kit ? "Renovar pagos sin internet" : "Preparar pagos sin internet"}
