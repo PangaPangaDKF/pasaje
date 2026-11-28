@@ -31,3 +31,13 @@ test("answer: already claimed / faucet down / no owner -> honest Spanish replies
   const anon = await answer("dame usdc de prueba", {});
   assert.match(anon.reply, /dirección PÚBLICA|Reclama tu kit/);
 });
+
+test("kb probar: SOL/fee question goes to the FAQ; driver collect reply has no hidden scan button", async () => {
+  const sol = await answer("¿necesito SOL para pagar?", {});
+  assert.equal(sol.intent, "faq");
+  assert.match(sol.reply, /relayer|comisión/);
+  const ch = await answer("¿como cobro un pago sin internet?", {});
+  assert.doesNotMatch(ch.reply, /Escanear pago sin internet/);
+  const t = await answer("¿cómo pruebo pasaje?", {});
+  assert.match(t.reply, /\/jueces/);
+});

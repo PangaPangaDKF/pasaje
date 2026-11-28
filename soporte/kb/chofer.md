@@ -10,12 +10,11 @@ Abre la página del chofer de tu unidad y déjala abierta con internet: cada pas
 tarjeta verde "Pasaje recibido · Unidad 14 · hace 2 s". Si el navegador te pregunta por notificaciones, acéptalas.
 
 ## ¿Cómo cobro un pago sin internet?
-Si el pasajero no tiene datos, te muestra un QR firmado en su teléfono. En la página del chofer toca "Escanear pago sin
-internet" y escanéalo con tu teléfono (que sí tiene internet). El sistema verifica la firma del pasajero, lo envía a
-Solana y te aparece "Pasaje recibido". Tú no puedes cambiar ni inventar ese pago.
+No tienes que hacer nada: el pasajero sin datos paga por SMS y a ti te llega la misma tarjeta verde "Pasaje recibido".
+Tú no puedes cambiar ni inventar ese pago: Solana verifica la firma del pasajero.
 
 ## ¿Qué ve el chofer en su página?
-El QR de su unidad, las tarjetas verdes "Pasaje recibido" en vivo y el botón para escanear pagos sin internet.
+El QR de su unidad y las tarjetas verdes "Pasaje recibido" en vivo (también los pagos sin internet que llegan por SMS).
 
 ## ¿Cómo retiro lo que cobré?
 El retiro a bolívares (Pago Móvil) o con Coco todavía no está en esta demo. Escribe "persona" y te atiende alguien del

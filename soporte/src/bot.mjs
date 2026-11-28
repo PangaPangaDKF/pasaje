@@ -81,7 +81,7 @@ const R = {
   pagar_offline: "Sin internet: toca «Pagar sin internet» y escanea el QR de la unidad (no necesita datos). Tu teléfono firma el pago y lo entregas de una de dos formas:\n1. Un solo SMS «PSJ <unidad> <k> <firma>»: la app lo arma y abre tus mensajes, tú solo le das enviar. Se cobra de tu saldo del teléfono.\n2. Un QR firmado que el chofer escanea con su teléfono: no gasta saldo.\nAntes tienes que haber tocado «Preparar pago sin internet».",
   chofer_registrar: "Para registrar tu unidad: en la página del chofer pones el nombre (por ejemplo «Unidad 14») y la ruta (por ejemplo «Petare–Chacao»). La cooperativa o el administrador tiene que aprobarla. Cuando la aprueben, te aparece el QR de tu unidad para imprimirlo y pegarlo en la camioneta.",
   chofer_avisos: "Para recibir los avisos: abre la página del chofer de tu unidad y déjala abierta con internet. Cada pasaje pagado te aparece al momento como una tarjeta verde «Pasaje recibido · Unidad 14 · hace 2 s». Si el navegador pregunta por notificaciones, dale «Permitir».",
-  chofer_cobrar: "Para cobrar, el pasajero escanea el QR de tu unidad. Si no tiene internet, te muestra un QR firmado: en la página del chofer toca «Escanear pago sin internet» y escanéalo con tu teléfono (con datos). El sistema verifica la firma del pasajero, lo manda a Solana y te sale «Pasaje recibido». Nadie puede inventar ni cambiar ese pago.",
+  chofer_cobrar: "Para cobrar, el pasajero escanea el QR de tu unidad y te llega la tarjeta verde «Pasaje recibido» al instante. Si el pasajero no tiene internet, paga por SMS y a ti te llega la misma tarjeta: no tienes que hacer nada. Nadie puede inventar ese pago: Solana verifica la firma del pasajero.",
   problema_aviso: "Vamos a revisarlo: 1) la página del chofer tiene que estar abierta y con internet, ahí llegan los avisos en vivo. 2) Si el pago fue sin internet, el aviso llega cuando el SMS o el QR firmado llega al sistema. Si pasó un buen rato y nada, escribe «persona» y te atiende alguien del equipo.",
   problema_saldo: "Si se te acabaron los pasajes, toca «Comprar plan» (5 USDC = 25 pasajes). Si lo que no tienes es saldo del teléfono, igual puedes pagar sin internet mostrándole al chofer el QR firmado: eso no gasta saldo.",
   problema_telefono: "Lo siento, pana 😕 Tus pasajes están en la cadena de Solana, a nombre de tu billetera, no dentro del teléfono. En el teléfono nuevo recupera tu billetera con su respaldo (eso lo haces tú; a nosotros nunca nos des tu frase secreta), abre Pasaje y toca otra vez «Preparar pago sin internet». Como en el teléfono perdido pudo quedar algún pago sin internet preparado, te paso con una persona del equipo para bloquear ese dispositivo.",
@@ -163,6 +163,8 @@ export function classify(text) {
   if (OFF.test(n) || /\bpagos? (sin internet|offline)\b/.test(n)) return PREPARE.test(n) ? "preparar_offline" : "pagar_offline";
   if (NOCAM.test(n)) return "pagar_sin_camara";
   if (BUY.test(n)) return "comprar_plan";
+  // "¿necesito SOL / pago comisión?" is a FAQ (kb/probar.md), not "how do I pay"
+  if (/\b(sol|comision|comisiones|gas|fee)\b/.test(n) && /\b(necesito|hace falta|tengo que|pago|cobran|cuesta)\b/.test(n) && !BUY.test(n)) return null;
   if (PAY.test(n)) return "pagar_qr";
   if (HELP.test(n)) return "ayuda";
   if (GREET.test(n) && ws.every((w) => GREET_WORDS.has(w))) return "saludo";
