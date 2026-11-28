@@ -90,10 +90,13 @@ export function DriverPanel({ unitName }: { unitName: string }) {
     }
   }, [unitName]);
 
-  // Today's fares (history), then the live stream.
+  // Today's fares (history), then the live stream. The SAME /today poll runs every 4 s as a backstop: some proxies hold
+  // SSE back (PROVEN 2026-11-28: the Cloudflare quick tunnel delivered 0 bytes of the stream while /today worked).
+  // New cards found by a poll announce like live ones; the first load (history) does not.
   useEffect(() => {
     const base = `${NOTIFIER_BASE}/driver/${encodeURIComponent(unitName)}`;
-    fetch(`${base}/today`, { cache: "no-store" })
+    let first = true;
+    const loadToday = () => fetch(`${base}/today`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { fares?: unknown[] } | null) => {
         if (!d?.fares) return;
@@ -102,11 +105,26 @@ export function DriverPanel({ unitName }: { unitName: string }) {
           .filter((p): p is NonNullable<typeof p> => p !== null)
           .map((p) => toFareCard(p, { simulated: simRef.current }))
           .sort((a, b) => b.confirmedAtMs - a.confirmedAtMs);
-        setCards((cur) => list.reduceRight((acc, c) => (acc.some((x) => x.key === c.key) ? acc : [...acc, c].sort((a, b) => b.confirmedAtMs - a.confirmedAtMs)), cur));
+        if (first) {
+          first = false;
+          setCards((cur) => list.reduceRight((acc, c) => (acc.some((x) => x.key === c.key) ? acc : [...acc, c].sort((a, b) => b.confirmedAtMs - a.confirmedAtMs)), cur));
+          return;
+        }
+        setCards((cur) => {
+          let next = cur;
+          for (const c of [...list].reverse()) {
+            const n = addCard(next, c);
+            if (n !== next) announce(c);
+            next = n;
+          }
+          return next;
+        });
       })
       .catch(() => {
         /* the banner shows the notifier is down */
       });
+    void loadToday();
+    const poll = setInterval(() => void loadToday(), 4000);
 
     const es = new EventSource(`${base}/stream`);
     es.addEventListener("hello", () => setLive("live"));
@@ -121,7 +139,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
       });
     });
     es.onerror = () => setLive("reconnecting");
-    return () => es.close();
+    return () => { es.close(); clearInterval(poll); };
   }, [unitName, announce]);
 
   async function enableAlerts() {

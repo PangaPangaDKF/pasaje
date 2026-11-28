@@ -1,0 +1,34 @@
+// The judge's whole path on the PUBLIC page against devnet: /jueces -> test wallet -> kit -> buy -> pay Unidad 14,
+// with the driver page open in a second tab (must show "Pasaje recibido"). Screenshots of each step.
+import { chromium } from "playwright-core";
+const EXE = `${process.env.HOME}/.cache/ms-playwright/chromium_headless_shell-1208/chrome-headless-shell-linux64/chrome-headless-shell`;
+const U = process.argv[2] || "https://pasaje-sigma.vercel.app";
+const OUT = "/mnt/wsl/trabajo/psj-shots/judge";
+import { mkdirSync } from "node:fs"; mkdirSync(OUT, { recursive: true });
+const b = await chromium.launch({ executablePath: EXE, args: ["--no-sandbox"] });
+const ctx = await b.newContext({ viewport: { width: 412, height: 915 }, userAgent: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36" });
+const p = await ctx.newPage();
+const errs = []; p.on("pageerror", (e) => errs.push(e.message));
+const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png` });
+const t0 = Date.now(); const lap = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
+await p.goto(`${U}/jueces`, { waitUntil: "networkidle" }); await shot("1-entrar"); lap("jueces loaded");
+await p.getByRole("button", { name: /Probar sin billetera/ }).click();
+await p.getByRole("button", { name: /Reclama tu kit/ }).click({ timeout: 30000 }); lap("kit clicked");
+await p.getByRole("link", { name: "Comprar plan" }).waitFor({ timeout: 90000 }); await shot("2-kit"); lap("kit received -> step comprar");
+await p.goto(`${U}/?comprar=1`, { waitUntil: "networkidle" });
+await p.locator(".plan").first().click({ timeout: 30000 });
+await p.getByRole("button", { name: /Firmar y pagar/ }).click({ timeout: 60000 }); lap("buy signing");
+await p.waitForTimeout(25000); await shot("3-comprado"); console.log("BUY SCREEN:", (await p.locator(".sheet__panel").innerText().catch(() => "?")).slice(0, 400)); await p.getByRole("button", { name: "Listo" }).waitFor({ timeout: 90000 }); lap("bought");
+const driver = await ctx.newPage(); await driver.goto(`${U}/chofer/14`, { waitUntil: "domcontentloaded" }); await driver.waitForTimeout(6000);
+const before = await driver.getByText("Pasaje recibido").count(); console.log("driver cards before:", before);
+await p.goto(`${U}/pagar/14`, { waitUntil: "networkidle" });
+await p.getByRole("button", { name: "Pagar 1 pasaje" }).click({ timeout: 60000 }); lap("pay clicked");
+await p.getByText("¡Pasaje pagado!").waitFor({ timeout: 120000 }); await shot("4-pagado"); lap("paid");
+const tDriver = Date.now();
+for (let i = 0; i < 120 && (await driver.getByText("Pasaje recibido").count()) <= before; i++) await driver.waitForTimeout(500);
+const after = await driver.getByText("Pasaje recibido").count();
+if (after <= before) throw new Error("driver did not get the NEW card"); lap(`NEW driver card (${before} -> ${after}) +${((Date.now() - tDriver) / 1000).toFixed(1)}s after the success screen`);
+await driver.screenshot({ path: `${OUT}/5-chofer.png` });
+await p.goto(`${U}/jueces`, { waitUntil: "networkidle" }); await p.waitForTimeout(3000); await shot("6-listo");
+console.log("page errors:", errs.length ? errs.slice(0, 3) : "none");
+await b.close();
