@@ -195,6 +195,12 @@ export function decodeAccount(name, data) {
   if (buf.length < 8 || !buf.subarray(0, 8).equals(disc)) throw new ContractError("WRONG_ACCOUNT", `not a ${name} account`);
   return readStruct(new Reader(buf.subarray(8)), name);
 }
+/** The 8-byte Anchor discriminator of an account type (for getProgramAccounts memcmp filters). */
+export function accountDiscriminator(name) {
+  const disc = ACCOUNT_DISC.get(name);
+  if (!disc) throw new ContractError("WRONG_ACCOUNT", `unknown account ${name}`);
+  return Buffer.from(disc);
+}
 /** Encode an account exactly as the program stores it (tests / offline fixtures). Every IDL field is required. */
 export function encodeAccount(name, v) {
   const disc = ACCOUNT_DISC.get(name);

@@ -6,7 +6,7 @@ import { chainQuote } from "./quote.mjs";
 
 export function solanaDirectRail({ reader, relayer }) {
   return {
-    id: "solana-direct", label: "Billetera Solana (USDC devnet)",
+    id: "solana-direct", label: `Billetera Solana (USDC ${process.env.CLUSTER === "localnet" ? "red local" : "devnet"})`,
     status: () => ({ enabled: true, mode: relayer.status().enabled ? "relayer pays fee" : "buyer pays fee (missing RELAYER_URL)" }),
     async order(input) {
       const { owner, kind, fares } = validateOrderInput(input);

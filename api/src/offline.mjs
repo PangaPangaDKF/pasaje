@@ -90,7 +90,8 @@ const tokenOk = (got, want) => {
  * file: JSON store path (null = memory). adminToken: internal callers (RELAYER_ADMIN_TOKEN) may set up without a proof.
  */
 export function createOffline({ reader, relayer, file = null, nowS = () => Math.floor(Date.now() / 1000),
-  adminToken = process.env.RELAYER_ADMIN_TOKEN || "", maxSetupsPerMin = 30, now = Date.now } = {}) {
+  adminToken = process.env.RELAYER_ADMIN_TOKEN || "", maxSetupsPerMin = 30, now = Date.now,
+  smsNumber = process.env.PASAJE_SMS_NUMBER || "", smsCostBs = process.env.PASAJE_SMS_COST_BS || "" } = {}) {
   const store = fileStore(file);
   const lock = keyedLock();
   const setupsInFlight = new Map();
@@ -105,7 +106,9 @@ export function createOffline({ reader, relayer, file = null, nowS = () => Math.
     const cfg = decodeAccount("Config", cfgData);
     const fp = await relayer.feePayer();
     if (!fp) throw new ApiError("RELAYER_DISABLED", 503, "relayer did not report its fee payer");
-    return { treasury: cfg.treasury, relayer: fp, program: PROGRAM_ID.toBase58(), cluster: cfg.cluster };
+    // where the phone sends `PSJ <unidad> <k> <firma>` (the messaging provider's number / short code) and what it costs
+    const sms = smsNumber ? { sms_number: smsNumber, ...(smsCostBs ? { sms_cost_bs: smsCostBs } : {}) } : {};
+    return { treasury: cfg.treasury, relayer: fp, program: PROGRAM_ID.toBase58(), cluster: cfg.cluster, ...sms };
   }
   const publicSlots = (slots) => slots.filter((s) => !s.used).map(({ k, address, value }) => ({ k, address, value }));
 

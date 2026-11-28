@@ -58,6 +58,7 @@ export function makeServer({ intents, rails, relayer, operator, offline }) {
       if (!p) throw new ApiError("BAD_QR", 400, "QR de pago offline inválido");
       return offline.redeem({ ...p, channel: "driver-qr" });
     }],
+    ["GET", /^\/units$/, async () => intents.listUnits()],
     ["GET", /^\/units\/([^/]+)$/, async (m) => intents.unitInfo(decodeURIComponent(m[1]))],
     ["GET", /^\/pass\/([^/]+)$/, async (m) => intents.passInfo(decodeURIComponent(m[1]))],
     ["POST", /^\/pay\/intent$/, async (_m, raw) => intents.payIntent(parseJson(raw))],
