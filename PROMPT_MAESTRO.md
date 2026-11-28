@@ -108,3 +108,12 @@ The demo path that MUST work end-to-end on devnet, in this order, before anythin
 Front-end for the MVP = one web app (rider + driver pages) that opens in a phone browser. Native app (fork of
 pago-local/mobile) and the Coco mini-app reuse the same payment code AFTER the MVP works.
 SMS offline, coros de lucha, x402, liquidity = after the MVP. Then: video + pitch to sell it.
+
+## PRICING DECISION 2026-11-27 (owner)
+- Reference rate = market USDC price in bolívares (owner: "el USDC está en 1.000 Bs"), configurable in Config/RateFeed
+  (not necessarily the BCV rate). Fare 230 Bs ⇒ 0.23 USDC per fare at 1,000 Bs/USDC.
+- Launch plan: **5 USDC = 25 fares** (= 200 Bs per fare, a 13 % discount vs 230 Bs). Plans are configurable
+  (price_usdc, fares).
+- PENDING owner choice (recommended B): A) driver receives the plan value per fare (200 Bs); B) driver receives the full
+  fare (230 Bs) and the 30 Bs difference is paid from a promo/subsidy reserve or Pasaje's fee. The program must make the
+  chosen split explicit and auditable (never silently pay the driver less).
