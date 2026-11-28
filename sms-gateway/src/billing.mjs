@@ -3,6 +3,10 @@
 // the provider's charge and the provider_commission it owes, paid from Pasaje's bolivar float (record only).
 //   ledger: JSONL file (mode 600) + Supabase table provider_commissions when SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY exist.
 // Idempotent by provider message id. Amounts in bolivar cents (integers).
+// x402 (src/x402.mjs): when Pasaje's agent pays a commission in USDC, markSettled() appends a
+// {type:'x402_settle', message_id, settled_tx, settled_usdc, settled_at} line; on load it is merged into its record and
+// that commission no longer comes out of the bolivar float (paid_from 'x402_usdc').
+// Supabase: provider_commissions has no settled_* columns yet, so settlements stay in the JSONL ledger (open item).
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ensureDir } from './config.mjs';
@@ -14,10 +18,26 @@ export function createBillingLedger({ file = null, floatCents = Number(process.e
   const byId = new Map();
   if (file && existsSync(file)) for (const line of readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim()) continue;
-    try { const r = JSON.parse(line); byId.set(r.message_id, r); } catch { /* torn line */ }
+    try {
+      const r = JSON.parse(line);
+      if (r.type === 'x402_settle') { const prev = byId.get(r.message_id); if (prev) applySettle(prev, r); } else byId.set(r.message_id, r);
+    } catch { /* torn line */ }
   }
-  const spent = () => [...byId.values()].reduce((s, r) => s + r.provider_commission_cents, 0);
+  const spent = () => [...byId.values()].reduce((s, r) => s + (r.settled_tx ? 0 : r.provider_commission_cents), 0);
   return {
+    /** Marks a billed commission as paid in USDC over x402 (settled_tx = Solana signature, settled_usdc = "0.010000"). */
+    async markSettled(messageId, { settled_tx, settled_usdc }) {
+      const rec = byId.get(String(messageId));
+      if (!rec) throw new Error('UNKNOWN_MESSAGE');
+      if (rec.settled_tx) throw new Error('ALREADY_SETTLED');
+      if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(String(settled_tx))) throw new Error('BAD_SETTLED_TX');
+      if (!/^\d{1,12}\.\d{1,12}$/.test(String(settled_usdc))) throw new Error('BAD_SETTLED_USDC');
+      const line = { type: 'x402_settle', message_id: rec.message_id, settled_tx, settled_usdc, settled_at: new Date().toISOString() };
+      if (file) { ensureDir(dirname(file)); appendFileSync(file, `${JSON.stringify(line)}\n`, { mode: 0o600 }); }
+      applySettle(rec, line);
+      log('billing.settled', { message_id: rec.message_id, usdc: settled_usdc });
+      return rec;
+    },
     get size() { return byId.size; },
     get: (id) => byId.get(id) ?? null,
     balanceCents: () => floatCents - spent(),
@@ -48,6 +68,10 @@ export function createBillingLedger({ file = null, floatCents = Number(process.e
       return { record: rec, duplicate: false };
     },
   };
+}
+
+function applySettle(rec, s) {
+  rec.settled_tx = s.settled_tx; rec.settled_usdc = s.settled_usdc; rec.settled_at = s.settled_at; rec.paid_from = 'x402_usdc';
 }
 
 export function supabaseFromEnv(env = process.env, fetchImpl = globalThis.fetch) {

@@ -3,13 +3,18 @@
 // scripts/local-demo.sh. Prints a PASS/FAIL table with timings and exits non-zero on any failure.
 // Steps: (1) buy plan 5 USDC -> 25 · (2) pay 1 fare by the unit QR URL, driver SSE latency, rider SOL 0 · (3) Coco-style
 // EVM payment (secp256k1 + pay_fare_evm) · (4) OFFLINE by SMS through the mock aggregator · (5) OFFLINE signed QR relayed
-// by the driver page · (6) SALDO by SMS. Extra guards: replayed SMS does not charge twice; forged QR refused.
+// by the driver page · (6) SALDO by SMS · (7) support bot · (8) x402: Pasaje's agent pays the SMS provider's commission
+// for the step-4 SMS in USDC over HTTP 402 (local chain). Extra guards: replayed SMS does not charge twice; forged QR
+// refused; a second x402 settle of the same message is refused (409).
 import { readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { web3, creditPackIx, KIND } from "../api/src/program-contract.mjs";
 import { buildOfflineFare, signOffline, smsBody, qrPayload, signSetup } from "../api/src/offline-builder.mjs";
 import { personalSign, evmAddressOf } from "../api/src/evm.mjs";
+import { payWithX402 } from "../agente-x402/src/agent.mjs";
+import { ataOf as agentAtaOf, b58encode } from "../agente-x402/src/solana.mjs";
+import { commissionToUnits, formatUnits } from "../sms-gateway/src/x402.mjs";
 
 const KEYS = process.env.PSJ_KEYS || "/mnt/wsl/trabajo/psj-keys";
 const DATA = process.env.PSJ_DATA || "/mnt/wsl/trabajo/psj-data";
@@ -175,6 +180,7 @@ await step("3 Coco-style EVM payment (secp256k1 + pay_fare_evm)", async () => {
 
 let setup = null;
 let lastSms = null;
+let smsBilled = null; // { message_id, commission_cents } of the step-4 SMS (settled over x402 in step 8)
 await step("4 OFFLINE: slots + offline signature + SMS via mock aggregator", async () => {
   // setup is authenticated: the phone signs the challenge "PASAJE offline-setup|<owner>|<ts>" with the rider key
   const ts = Math.floor(Date.now() / 1000);
@@ -199,6 +205,7 @@ await step("4 OFFLINE: slots + offline signature + SMS via mock aggregator", asy
   expect(p.mensaje === left(23), `got "${p.mensaje}"`);
   expect(mo.inbound.body.status === "paid", `gateway status ${mo.inbound.body.status}`);
   expect(mo.billing.status === 200 && mo.billing.body.provider_commission_cents > 0, "provider commission not recorded");
+  smsBilled = { message_id: mo.message_id, commission_cents: mo.billing.body.provider_commission_cents };
   expect((await solOf(owner)) === 0, "rider SOL is not 0");
   return { saw: p.mensaje, sms_chars: text.length, reply: mo.reply, tariff_bs: (mo.tariff_cents / 100).toFixed(2), commission_bs: (mo.billing.body.provider_commission_cents / 100).toFixed(2),
     sse_ms_from_sms: Math.round(ev.at - t0), sig: mo.inbound.body.signature };
@@ -247,8 +254,49 @@ await step("7 support bot reads the real fare count (soporte /chat -> API /pass)
   return { saw: r.reply, chain_fares: p.fares, handoff: "logged to JSONL" };
 });
 
+await step("8 x402: Pasaje agent pays the SMS provider in USDC per message", async () => {
+  expect(smsBilled, "step 4 did not bill an SMS");
+  expect(process.env.AGG_USDC_ATA && process.env.AGG_USDC_MINT === local.mint, "x402 not configured (AGG_USDC_MINT/AGG_USDC_ATA from local-demo.sh)");
+  // web3 + spl-token from the SAME install (scripts/node_modules) so their classes match
+  const W = await import("@solana/web3.js");
+  const { getOrCreateAssociatedTokenAccount, mintTo, getAccount } = await import("@solana/spl-token");
+  const wkey = (n) => W.Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path.join(KEYS, `${n}.json`), "utf8"))));
+  const wconn = new W.Connection(RPC, "confirmed");
+  const admin = wkey("admin"), aggregator = wkey("aggregator");
+  const mint = new W.PublicKey(local.mint);
+  // the provider's USDC account (payTo of its 402 answers) — created here by the local admin (rent only)
+  const payTo = (await getOrCreateAssociatedTokenAccount(wconn, admin, mint, aggregator.publicKey)).address;
+  expect(payTo.toBase58() === process.env.AGG_USDC_ATA, "aggregator ATA differs from the gateway's AGG_USDC_ATA");
+  // Pasaje's agent: fresh key; fee payer on the local chain (0.01 SOL) and 1 test USDC from the local mint
+  const agent = W.Keypair.generate();
+  await W.sendAndConfirmTransaction(wconn, new W.Transaction().add(W.SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: agent.publicKey, lamports: 10_000_000 })), [admin], { commitment: "confirmed" });
+  const agentToken = (await getOrCreateAssociatedTokenAccount(wconn, admin, mint, agent.publicKey)).address;
+  expect(b58encode(agentAtaOf(agent.publicKey, mint)) === agentToken.toBase58(), "agent's hand-built ATA derivation != spl-token");
+  await mintTo(wconn, admin, mint, agentToken, admin, 1_000_000n);
+  const want = commissionToUnits(smsBilled.commission_cents, { bsPerUsdc: process.env.AGG_BS_PER_USDC || "1000", decimals: 6 });
+  const before = (await getAccount(wconn, payTo, "confirmed")).amount;
+  const url = `${SMS}/x402/settle/${encodeURIComponent(smsBilled.message_id)}`;
+  const opts = { connection: wconn, payer: agent, usdcMint: local.mint, maxUsdc: "0.05", network: "solana-localnet" };
+  const first = await fetch(url, { method: "POST" });
+  expect(first.status === 402, `no payment -> expected 402, got ${first.status}`);
+  const t0 = performance.now();
+  const paid = await payWithX402(url, opts);
+  const payMs = Math.round(performance.now() - t0);
+  expect(paid.paid && paid.amount === want, `paid ${paid.amount} units, expected ${want}`);
+  const after = (await getAccount(wconn, payTo, "confirmed")).amount;
+  expect(after - before === want, `provider USDC rose by ${after - before}, expected ${want}`);
+  const st = (await wconn.getSignatureStatuses([paid.signature])).value[0];
+  expect(st && st.err === null, "settlement tx not on chain");
+  const again = await payWithX402(url, opts).then(() => null, (e) => e.status);
+  expect(again === 409, `second settle of the same message not refused (${again})`);
+  const rec = (await get(`${SMS}/billing`, { authorization: enrollBearer })).records.find((r) => r.message_id === smsBilled.message_id);
+  expect(rec?.settled_tx === paid.signature && rec.paid_from === "x402_usdc", "billing record not marked settled");
+  return { saw: `402 -> paid ${formatUnits(want, 6)} USDC (${(smsBilled.commission_cents / 100).toFixed(2)} Bs commission) -> provider +${want} units; 2nd settle 409`,
+    x402_ms: payMs, sig: paid.signature };
+});
+
 driver.close();
-const pad = (s, n) => String(s).padEnd(n).slice(0, n);
+const pad =(s, n) => String(s).padEnd(n).slice(0, n);
 console.log("\n=== Pasaje local demo ===");
 console.log(`${pad("step", 58)} ${pad("result", 6)} ${pad("ms", 6)} detail`);
 for (const r of results) {

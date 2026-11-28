@@ -5,6 +5,9 @@
 //   POST /enroll-offline Authorization: Bearer <enroll token>  {phone_e164, owner}   (PSJ / SALDO for this number)
 //   POST /sms/billing   X-Pasaje-Signature (provider's billing secret)  {message_id, command, status, tariff_cents, provider_commission_cents}
 //   POST /aggregator/mo {from, text}   MOCK aggregator (only when AGG_MOCK=1): tariff -> signed MO -> signed billing callback
+//   POST /x402/settle/:messageId   MOCK aggregator (AGG_MOCK=1) bills that message's commission over HTTP 402 (x402 v1,
+//        exact, Solana USDC): no X-PAYMENT -> 402 requirements; X-PAYMENT -> verify + settle -> 200 + X-PAYMENT-RESPONSE.
+//        Config: AGG_USDC_MINT, AGG_USDC_ATA (payTo), AGG_BS_PER_USDC (1000), AGG_X402_NETWORK, AGG_SOLANA_RPC|RPC_URL.
 //   GET  /billing       commissions recorded + Pasaje bolivar float left (Bearer enroll token)
 //   GET  /health
 import http from 'node:http';
@@ -13,6 +16,7 @@ import { buildApp } from './src/app.mjs';
 import { verifySignature, SIG_HEADER } from './src/webhook.mjs';
 import { verifyBilling } from './src/billing.mjs';
 import { createAggregator } from './src/aggregator.mjs';
+import { createX402Settler, x402ConfigFromEnv, rpcSender } from './src/x402.mjs';
 
 const MAX_BODY = 8 * 1024;
 
@@ -31,8 +35,16 @@ function bearerOk(req, token) {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-export function createServer(app = buildApp(), { clock = () => Math.floor(Date.now() / 1000), aggMock = process.env.AGG_MOCK === '1', selfUrl = null } = {}) {
+export function createServer(app = buildApp(), { clock = () => Math.floor(Date.now() / 1000), aggMock = process.env.AGG_MOCK === '1', selfUrl = null, x402 = undefined } = {}) {
   const { gateway, executor, outbox, notifier, log, billing } = app;
+  let settler = null; let x402Cfg = null;
+  const x402Settler = () => {
+    if (settler) return settler;
+    x402Cfg = x402 === undefined ? x402ConfigFromEnv() : x402;
+    if (!x402Cfg) return null;
+    settler = createX402Settler({ ledger: billing, log, ...x402Cfg, send: x402Cfg.send ?? rpcSender({ rpcUrl: x402Cfg.rpcUrl }) });
+    return settler;
+  };
   let aggregator = null;
   const agg = (srv) => (aggregator ??= createAggregator({
     inboundUrl: `${selfUrl ?? `http://127.0.0.1:${srv.address().port}`}/sms/inbound`, billingUrl: `${selfUrl ?? `http://127.0.0.1:${srv.address().port}`}/sms/billing`,
@@ -59,6 +71,18 @@ export function createServer(app = buildApp(), { clock = () => Math.floor(Date.n
         if (!v.ok) { log('billing.rejected', { why: v.why }); return json(res, 401, { error: 'BAD_SIGNATURE', why: v.why }); }
         const r = await billing.record(JSON.parse(raw.toString('utf8')));
         return json(res, 200, { ok: true, duplicate: r.duplicate, provider_commission_cents: r.record.provider_commission_cents, pasaje_bs_float_cents: billing.balanceCents() });
+      }
+      if (req.url.startsWith('/x402/settle/')) {
+        if (!aggMock) return json(res, 404, { error: 'NOT_FOUND' });
+        let id = '';
+        try { id = decodeURIComponent(req.url.slice('/x402/settle/'.length)); } catch { /* bad escape */ }
+        if (!/^[\w.-]{1,64}$/.test(id)) return json(res, 404, { error: 'UNKNOWN_MESSAGE' });
+        const s = x402Settler();
+        if (!s) return json(res, 503, { error: 'X402_NOT_CONFIGURED' });
+        const resource = `${x402Cfg.publicBase ?? selfUrl ?? `http://${req.headers.host}`}${req.url}`;
+        const r = await s.handle({ messageId: id, resource, paymentHeader: req.headers['x-payment'] });
+        res.writeHead(r.status, { 'content-type': 'application/json', ...r.headers });
+        return res.end(JSON.stringify(r.body));
       }
       if (req.url === '/aggregator/mo') {
         if (!aggMock) return json(res, 404, { error: 'NOT_FOUND' });
