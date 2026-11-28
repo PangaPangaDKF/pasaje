@@ -1,0 +1,160 @@
+// The ONLY way the web talks to the chain: the Pasaje API and the notifier. No program instructions are built here.
+import { PasajeError } from "./errors.ts";
+import type { Quote } from "./format.ts";
+import type { OfflineKit } from "./offline.ts";
+
+export interface PassInfo {
+  owner: string;
+  kind: number;
+  pass: string;
+  exists: boolean;
+  fares: string;
+  mensaje: string;
+  price_per_fare: string | null;
+  price_per_fare_usdc?: string;
+  rides_total: string;
+}
+export interface UnitInfo {
+  unit: string;
+  normalized_name: string;
+  name: string;
+  route: string;
+  driver: string;
+  active: boolean;
+  rides_total: string;
+}
+export interface Rail {
+  id: string;
+  label: string;
+  enabled: boolean;
+  mode?: string;
+  reason?: string;
+  network?: string;
+}
+export interface Health {
+  ok: boolean;
+  program: string;
+  cluster: string;
+  relayer: { enabled: boolean; reason?: string };
+  operator: { enabled: boolean; mode?: string; reason?: string };
+  rails: Rail[];
+  simulated_chain?: boolean;
+}
+export interface PayIntent {
+  ref?: string;
+  unit: string;
+  unit_name: string;
+  fares: number;
+  amount_usdc: string;
+  fares_after: string;
+  fee_payer: string;
+  tx: string;
+}
+export interface BuyOrder {
+  rail: string;
+  owner: string;
+  fares: number;
+  quote: Quote;
+  fee_payer: string;
+  tx: string;
+  next: string;
+}
+export interface RelayResult {
+  signature?: string;
+  explorer?: string;
+  simulated?: boolean;
+  reference?: string;
+}
+export interface EvmIntent {
+  intent_id: string;
+  message: string;
+  unit_name: string;
+  fares: number;
+  fares_after: string;
+  amount_usdc?: string;
+  expiry: number;
+}
+export interface PayStatus {
+  reference: string;
+  status: string; // pending | confirmed | finalized | failed
+  signature?: string;
+  simulated?: boolean;
+}
+export interface CocoOrder {
+  id: string;
+  pay_to: string;
+  token: string;
+  amount_units: string;
+  network: string;
+  aviso?: string;
+  quote: Quote;
+}
+export interface RedeemResult {
+  ok: boolean;
+  signature?: string;
+  simulated?: boolean;
+  unit_name?: string;
+  fares_after?: string;
+  status?: string;
+}
+
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** JSON call with honest failures: network error -> offline; non-2xx -> http with the API's {error, message}. */
+export async function call<T>(base: string, path: string, init: RequestInit = {}, fetchImpl: FetchLike = fetch): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetchImpl(`${base}${path}`, {
+      ...init,
+      headers: init.body ? { "content-type": "application/json", ...(init.headers || {}) } : init.headers,
+      cache: "no-store",
+    });
+  } catch (e) {
+    throw new PasajeError("offline", "OFFLINE", e instanceof Error ? e.message : String(e));
+  }
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await r.json()) as Record<string, unknown>;
+  } catch {
+    if (r.ok) throw new PasajeError("http", "BAD_RESPONSE", "respuesta no es JSON", r.status);
+  }
+  if (!r.ok) {
+    const { error, message, ...extra } = body;
+    throw new PasajeError("http", String(error || `HTTP_${r.status}`), String(message || ""), r.status, extra);
+  }
+  return body as T;
+}
+
+export function pasajeApi(base: string, fetchImpl: FetchLike = fetch) {
+  const post = <T>(path: string, body: unknown) => call<T>(base, path, { method: "POST", body: JSON.stringify(body) }, fetchImpl);
+  /** Try the integration lane's endpoint first; on 404 (not shipped yet) use the older rails path. */
+  const withFallback = async <T>(first: () => Promise<T>, second: () => Promise<T>): Promise<T> => {
+    try {
+      return await first();
+    } catch (e) {
+      if (e instanceof PasajeError && e.status === 404 && (e.code === "NOT_FOUND" || e.code === "HTTP_404")) return second();
+      throw e;
+    }
+  };
+  return {
+    /** Buy plan (solana-direct): POST /buy/intent, falling back to /rails/solana-direct/order. */
+    buyIntent: (owner: string, fares: number) =>
+      withFallback(() => post<BuyOrder>("/buy/intent", { owner, fares }), () => post<BuyOrder>("/rails/solana-direct/order", { owner, fares })),
+    /** Coco: pay intent kind 1 -> exact personal_sign message; then /pay/evm. */
+    payIntentEvm: (unit: string, owner: string, fares = 1) => post<EvmIntent>("/pay/intent", { unit, owner, kind: 1, fares }),
+    payEvm: (intent_id: string, signature: string) => post<{ ok: boolean; fares_after?: string; relayer?: RelayResult }>("/pay/evm", { intent_id, signature }),
+    payStatus: (reference: string) => call<PayStatus>(base, `/pay/status/${encodeURIComponent(reference)}`, {}, fetchImpl),
+    cocoOrder: (owner: string, fares: number) => post<CocoOrder>("/rails/coco-usdc/order", { owner, kind: 1, fares }),
+    orderStatus: (rail: string, id: string) => call<{ id: string; status: string }>(base, `/rails/${encodeURIComponent(rail)}/order/${encodeURIComponent(id)}`, {}, fetchImpl),
+    offlineSetup: (body: { owner: string; ts: number; proof: string; phone?: string }) => post<OfflineKit>("/offline/setup", body),
+    offlineSlots: (owner: string) => call<OfflineKit>(base, `/offline/slots/${encodeURIComponent(owner)}`, {}, fetchImpl),
+    offlineRedeem: (payload: string) => post<RedeemResult>("/offline/redeem", { payload }),
+    health: () => call<Health>(base, "/health", {}, fetchImpl),
+    pass: (owner: string) => call<PassInfo>(base, `/pass/${encodeURIComponent(owner)}`, {}, fetchImpl),
+    unit: (name: string) => call<UnitInfo>(base, `/units/${encodeURIComponent(name)}`, {}, fetchImpl),
+    rails: () => call<{ rails: Rail[] }>(base, "/rails", {}, fetchImpl),
+    buyOrder: (owner: string, fares: number) => post<BuyOrder>("/rails/solana-direct/order", { owner, fares }),
+    payIntent: (unit: string, owner: string, fares = 1) => post<PayIntent>("/pay/intent", { unit, owner, kind: 0, fares }),
+    submit: (tx: string) => post<RelayResult>("/pay/submit", { tx }),
+  };
+}
