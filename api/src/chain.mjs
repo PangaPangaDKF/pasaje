@@ -8,7 +8,8 @@ export function rpcReader(rpcUrl = process.env.RPC_URL || "https://api.devnet.so
   const conn = new web3.Connection(rpcUrl, "confirmed");
   return {
     conn,
-    async getAccountData(pk) { const a = await conn.getAccountInfo(new web3.PublicKey(pk)); return a ? Buffer.from(a.data) : null; },
+    async getAccountData(pk) { const a = await conn.getAccountInfo(new web3.PublicKey(pk), "confirmed"); return a ? Buffer.from(a.data) : null; },
+    async signaturesFor(pk) { return conn.getSignaturesForAddress(new web3.PublicKey(pk), { limit: 5 }, "confirmed"); },
     async latestBlockhash() { return (await conn.getLatestBlockhash("confirmed")).blockhash; },
     async getLamports(pk) { return conn.getBalance(new web3.PublicKey(pk), "confirmed"); },
     async rentExempt(size) { return conn.getMinimumBalanceForRentExemption(size); },
@@ -16,7 +17,7 @@ export function rpcReader(rpcUrl = process.env.RPC_URL || "https://api.devnet.so
   };
 }
 
-export function cachedReader(reader, { ttlMs = 5000, now = Date.now } = {}) {
+export function cachedReader(reader, { ttlMs = Number(process.env.API_CACHE_MS ?? 2000), now = Date.now } = {}) {
   const cache = new Map();
   return {
     ...reader,

@@ -39,7 +39,10 @@ export function makeServer({ intents, rails, relayer, operator }) {
     res.end(JSON.stringify(body));
   };
   const routes = [
-    ["GET", /^\/health$/, async () => ({ ok: true, program: PROGRAM_ID.toBase58(), cluster: "devnet", relayer: relayer.status(), operator: operator.status(), rails: rails.list() })],
+    ["GET", /^\/health$/, async () => ({ ok: true, program: PROGRAM_ID.toBase58(), cluster: process.env.CLUSTER || "devnet", relayer: relayer.status(), operator: operator.status(), rails: rails.list() })],
+    ["GET", /^\/plans$/, async () => intents.plansInfo()],
+    ["POST", /^\/buy\/intent$/, async (_m, raw) => intents.buyIntent(parseJson(raw))],
+    ["GET", /^\/pay\/status\/([^/]+)$/, async (m) => intents.payStatus(decodeURIComponent(m[1]))],
     ["GET", /^\/units\/([^/]+)$/, async (m) => intents.unitInfo(decodeURIComponent(m[1]))],
     ["GET", /^\/pass\/([^/]+)$/, async (m) => intents.passInfo(decodeURIComponent(m[1]))],
     ["POST", /^\/pay\/intent$/, async (_m, raw) => intents.payIntent(parseJson(raw))],

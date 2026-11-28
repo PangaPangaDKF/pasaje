@@ -5,7 +5,7 @@ import { VersionedTransaction, PublicKey } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
 import {
   PROGRAM_ID, SECP256K1_PROGRAM_ID, COMPUTE_BUDGET_PROGRAM_ID, SYSTEM_PROGRAM_ID, SPONSORED, SCHEMAS,
-  LAMPORTS_PER_SIGNATURE, DEFAULT_CU_PER_IX,
+  LAMPORTS_PER_SIGNATURE, DEFAULT_CU_PER_IX, SYSVAR_RECENT_BLOCKHASHES_ID, SYSTEM_ADVANCE_NONCE,
 } from "./constants.mjs";
 
 export class RelayError extends Error {
@@ -28,10 +28,15 @@ export const DEFAULT_RULES = Object.freeze({
   // Exact FarePass rent the relayer may hand the buy_pack payer (System transfer right before buy_pack).
   // null = rent sponsoring disabled; relayer.mjs sets it from the chain (rentExempt(FARE_PASS_SIZE)).
   passRentLamports: null,
+  // Durable-nonce accounts this relayer created and is the authority of: Map(nonce base58 -> rider base58).
+  // AdvanceNonceAccount is accepted ONLY as instruction 0, ONLY on one of these, ONLY before exactly one pay_fare
+  // signed by that same rider (offline fares, OFFLINE_FIRMA_PARCIAL.md). Empty = offline fares disabled.
+  nonceOwners: new Map(),
 });
 
-// Secp256k1 precompile, one signature, everything inline: 1 count byte + 11-byte offsets + 20 eth + 65 sig + message.
-const SECP_MIN_DATA = 12;
+// Secp256k1 precompile, one signature, everything inline, EXACT layout of our builders (anchor/client secp256k1Ix):
+// count=1 | sig_off=32 sig_ix | eth_off=12 eth_ix | msg_off=97 msg_len msg_ix | eth(20)@12 | sig(64)+rec@32 | msg@97.
+const SECP_ETH_OFF = 12, SECP_SIG_OFF = 32, SECP_MSG_OFF = 97;
 
 const sponsoredName = (data) => {
   if (data.length < 8) return null;
@@ -90,6 +95,7 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
   const flows = []; // [{ name, index, acc, data }]
   const secps = []; // instruction indexes
   const transfers = []; // [{ index, lamports }]
+  const advances = []; // [{ index, nonce, owner }] (durable-nonce offline fares)
   ixs.forEach((ix, i) => {
     if (ix.programIdIndex === 0) refuse("RELAYER_AS_PROGRAM", `instruction ${i} invokes the relayer key`);
     const program = keys[ix.programIdIndex];
@@ -107,7 +113,12 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
       if (flows.length > 0) refuse("TOO_MANY_FLOWS", "only one sponsored pasaje instruction per transaction");
       const bad = (why) => refuse("BAD_INSTRUCTION", `instruction ${i} (${name}): ${why}`);
       if (data.length !== s.dataLen) bad(`data is ${data.length} bytes, expected ${s.dataLen}`);
-      if (acc.length !== s.accounts) bad(`${acc.length} accounts, expected ${s.accounts}`);
+      const withRef = s.refOptional && acc.length === s.accounts + 1;
+      if (acc.length !== s.accounts && !withRef) bad(`${acc.length} accounts, expected ${s.accounts}${s.refOptional ? ` (+1 reference)` : ""}`);
+      if (withRef) {
+        const r = acc[s.accounts];
+        if (r < nSig || isWritable(r) || acc.slice(0, s.accounts).includes(r)) bad("the payment reference must be a fresh read-only, non-signer account");
+      }
       if (s.signer === "relayer" && acc[0] !== 0) bad("its submitter must be the relayer (EVM flows have no user signer)");
       if (s.signer === "user" && (!hasUser || acc[0] !== USER)) bad("its signer account must be the transaction's user signer");
       const a = acc.map((k) => keys[k]);
@@ -121,6 +132,13 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
       const why = s.args?.(Buffer.from(data), rules);
       if (why) bad(why);
       flows.push({ name, index: i, acc, data: Buffer.from(data) });
+    } else if (program.equals(SYSTEM_PROGRAM_ID) && data.length === 4 && Buffer.from(data).readUInt32LE(0) === SYSTEM_ADVANCE_NONCE) {
+      // offline fare: AdvanceNonceAccount(nonce, RecentBlockhashes, authority = relayer) as instruction 0 only
+      const nonceKey = acc.length === 3 ? keys[acc[0]].toBase58() : null;
+      const ok = i === 0 && advances.length === 0 && acc.length === 3 && acc[2] === 0 && acc[0] !== 0 && isWritable(acc[0]) &&
+        keys[acc[1]].equals(SYSVAR_RECENT_BLOCKHASHES_ID) && rules.nonceOwners?.has?.(nonceKey);
+      if (!ok) refuse("NONCE", `instruction ${i}: AdvanceNonceAccount only as instruction 0, on a nonce account of this relayer, authority = relayer`);
+      advances.push({ index: i, nonce: nonceKey, owner: rules.nonceOwners.get(nonceKey) });
     } else if (program.equals(SYSTEM_PROGRAM_ID)) {
       // only the FarePass rent sponsor: transfer(relayer -> user, exact rent), checked for position after the loop
       const view = Buffer.from(data);
@@ -156,9 +174,9 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
       // one inline signature whose 3 instruction indexes point at THIS instruction (what the program reads)
       const d = Buffer.from(data);
       const rd = (o) => d.readUInt16LE(o);
-      const ok = secps.length === 0 && acc.length === 0 && d.length >= SECP_MIN_DATA && d[0] === 1 &&
+      const ok = secps.length === 0 && acc.length === 0 && d.length > SECP_MSG_OFF && d[0] === 1 &&
         d[3] === i && d[6] === i && d[11] === i &&
-        rd(1) + 65 <= d.length && rd(4) + 20 <= d.length && rd(7) + rd(9) <= d.length;
+        rd(1) === SECP_SIG_OFF && rd(4) === SECP_ETH_OFF && rd(7) === SECP_MSG_OFF && rd(9) === d.length - SECP_MSG_OFF && d[SECP_SIG_OFF + 64] <= 1;
       if (!ok) refuse("SECP256K1", `instruction ${i}: exactly one inline single-signature Secp256k1 check (indexes = its own, no accounts) is allowed`);
       secps.push(i);
     } else {
@@ -178,6 +196,13 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
     if (secps.length) refuse("SECP256K1", "a Secp256k1 check is only allowed right before an EVM flow");
     if (!hasUser) refuse("NO_USER_SIGNER", "a user signature is required besides the relayer");
     if (nSig > rules.maxSigners) refuse("TOO_MANY_SIGNERS", `at most ${rules.maxSigners} signers`);
+  }
+  let nonceFlow = null;
+  if (advances.length) {
+    const a = advances[0];
+    if (flow.name !== "pay_fare" || ixs.length !== 2 || flow.index !== 1) refuse("NONCE", "a nonce advance must be followed by exactly one pay_fare and nothing else");
+    if (!hasUser || nSig !== 2 || !keys[USER].equals(new PublicKey(a.owner))) refuse("NONCE", "this nonce account belongs to another rider");
+    nonceFlow = { nonce: a.nonce, owner: a.owner, value: msg.recentBlockhash };
   }
   let rentSponsor = null;
   if (transfers.length) {
@@ -216,7 +241,7 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
   // EVM flows have no Solana user: rate limits / bans key on the pass instead
   if (evm) users.push(`pass:${keys[flow.acc[1 + (flow.name === "pay_fare_evm" ? 1 : 0)]].toBase58()}`);
 
-  return { tx, users, flows: [flow.name], feeLamports, rentSponsor, blockhash: msg.recentBlockhash };
+  return { tx, users, flows: [flow.name], feeLamports, rentSponsor, nonceFlow, blockhash: msg.recentBlockhash };
 }
 
 export { PublicKey };

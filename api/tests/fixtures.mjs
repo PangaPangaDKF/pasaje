@@ -14,14 +14,26 @@ export const RELAYER = web3.Keypair.fromSeed(Buffer.alloc(32, 6));
 export const OPERATOR = web3.Keypair.fromSeed(Buffer.alloc(32, 8));
 export const PPF = 5_500_000n; // 220 Bs / 40 Bs per USD
 
+export const TREASURY = web3.Keypair.fromSeed(Buffer.alloc(32, 10)).publicKey;
+export const DRIVER_TOKEN = web3.Keypair.fromSeed(Buffer.alloc(32, 11)).publicKey;
+export const CLUSTER = "localnet";
+
 export function chain({ solFares = 25n, evmFares = 3n, evmNonce = 7n, rateAge = 60 } = {}) {
   const a = new Map();
-  a.set(configPda().toBase58(), encodeAccount("Config", { admin: OPERATOR.publicKey, operator: OPERATOR.publicKey, mint: MINT, fee_bps: 0, fare_bs_cents: 22000n, paused: false, bump: 255 }));
-  a.set(rateFeedPda().toBase58(), encodeAccount("RateFeed", { bs_per_usd_e4: 400000n, updated_at: BigInt(NOW - rateAge), max_age_s: 3600n }));
-  const unit = (name, active) => a.set(unitPda(name).toBase58(), encodeAccount("Unit", { driver: DRIVER, name_hash: unitNameHash(name), active, rides_total: 12n, bump: 254, name, route: "Petare–Chacao" }));
+  a.set(configPda().toBase58(), encodeAccount("Config", {
+    admin: OPERATOR.publicKey, mint: MINT, mint_decimals: 6, fare_bs_cents: 22000n, rate_authority: OPERATOR.publicKey, max_rate_age_s: 3600n,
+    fee_bps: 100, treasury: TREASURY, rail_operators: [OPERATOR.publicKey], total_backing: 0n, total_fees: 0n, total_fares_sold: 0n,
+    total_fares_paid: 0n, bump: 255, vault_bump: 254, unit_registrars: [], pending_admin: web3.PublicKey.default, cluster: CLUSTER,
+  }));
+  a.set(rateFeedPda().toBase58(), encodeAccount("RateFeed", { bs_per_usd_e4: 400000n, updated_at: BigInt(NOW - rateAge), source_hash: Buffer.alloc(32), bump: 253, jump_allowed: false }));
+  const unit = (name, active) => a.set(unitPda(name).toBase58(), encodeAccount("Unit", { driver: DRIVER, driver_token: DRIVER_TOKEN, name_hash: unitNameHash(name), name, route: "Petare–Chacao", active, fares_collected: 12n, bump: 254 }));
   unit("Unidad 14", true);
   unit("Unidad 9", false);
-  const pass = (owner, kind, fares, nonce) => a.set(farePassPda(owner, kind).toBase58(), encodeAccount("FarePass", { kind, owner: ownerToBytes32(owner, kind), fares, price_per_fare: PPF, rides_total: 4n, nonce, bump: 253 }));
+  const pass = (owner, kind, fares, nonce) => a.set(farePassPda(owner, kind).toBase58(), encodeAccount("FarePass", {
+    kind, owner: ownerToBytes32(owner, kind), fares_remaining: fares, backing: PPF * fares, price_per_fare: PPF, rides_total: 4n, nonce,
+    sms_delegate: web3.PublicKey.default, sms_max_per_day: 0, sms_day_index: 0n, sms_used_today: 0, bump: 253,
+    sms_recent_refs: [Buffer.alloc(16), Buffer.alloc(16), Buffer.alloc(16), Buffer.alloc(16)], sms_ref_cursor: 0,
+  }));
   pass(SOL_OWNER.publicKey.toBase58(), KIND.SOLANA, solFares, 0n);
   pass(EVM_OWNER, KIND.EVM, evmFares, evmNonce);
   return memoryReader({ accounts: a, blockhash: web3.Keypair.fromSeed(Buffer.alloc(32, 9)).publicKey.toBase58(), nowS: () => NOW });

@@ -33,8 +33,8 @@ export const MAX_FARES_PER_PAYMENT = 5;
 export const MAX_FARES_PER_PACK = 1000;
 export const MAX_UNIT_NAME_BYTES = 32;
 export const EVM_MESSAGE_VERSION = "PASAJE v1";
-/** 8 + FarePass::INIT_SPACE (1 + 32 + 5*8 + 32 + 4 + 8 + 4 + 1). Rent the first buy_pack pays from `payer`. */
-export const FAREPASS_SPACE = 130;
+/** 8 + FarePass::INIT_SPACE 187 (1+32+5*8+32+4+8+4+1+4*16+1, lib.rs 0.2). Rent the first buy_pack pays from `payer`. */
+export const FAREPASS_SPACE = 195;
 
 const sha256 = (data) => createHash("sha256").update(data).digest();
 export const ixDisc = (name) => sha256(`global:${name}`).subarray(0, 8);
@@ -46,14 +46,17 @@ export class ContractError extends Error {
 }
 
 // ---------- unit names (same normalisation as lib.rs normalize_name) ----------
-/** Trim, collapse runs of spaces/tabs into one space, ASCII lowercase; non-ASCII bytes kept (lib.rs). */
+/** lib.rs 0.2: strict charset [A-Za-z0-9 -] (anything else refused), trim, collapse spaces, ASCII lowercase. */
+export const UNIT_NAME_RE = /^[A-Za-z0-9 -]+$/;
 export function normalizeUnitName(name) {
-  const raw = Buffer.from(String(name ?? ""), "utf8");
+  const str = String(name ?? "");
+  if (!UNIT_NAME_RE.test(str)) throw new ContractError("BAD_UNIT_NAME", "unit name: only ASCII letters, digits, space and hyphen");
+  const raw = Buffer.from(str, "utf8");
   if (raw.length > MAX_UNIT_NAME_BYTES) throw new ContractError("BAD_UNIT_NAME", `unit name longer than ${MAX_UNIT_NAME_BYTES} bytes`);
   const out = [];
   let space = false;
   for (const b of raw) {
-    if (b === 0x20 || b === 0x09) { space = out.length > 0; continue; }
+    if (b === 0x20) { space = out.length > 0; continue; }
     if (space) { out.push(0x20); space = false; }
     out.push(b >= 0x41 && b <= 0x5a ? b + 32 : b);
   }
@@ -85,6 +88,10 @@ export const configPda = () => pda(Buffer.from("config"));
 export const rateFeedPda = () => pda(Buffer.from("rate"));
 export const vaultPda = () => pda(Buffer.from("vault"));
 export const gasPoolPda = () => pda(Buffer.from("gas_pool"));
+export const BPF_LOADER_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+export const programDataPda = () => PublicKey.findProgramAddressSync([PROGRAM_ID.toBuffer()], BPF_LOADER_UPGRADEABLE)[0];
+/** Idempotency receipt of a rail deposit (credit_pack): ["rail_ref", operator, rail_ref(32)]. */
+export const railReceiptPda = (operator, railRef) => pda(Buffer.from("rail_ref"), new PublicKey(operator).toBuffer(), Buffer.concat([Buffer.from(railRef ?? []), Buffer.alloc(32)]).subarray(0, 32));
 export const unitPda = (name) => pda(Buffer.from("unit"), unitNameHash(name));
 /** ["farepass", seed]: seed = 32 bytes (Solana) or the 20-byte address (EVM): lib.rs owner_seed. */
 export function farePassPda(owner, kind) {
@@ -228,7 +235,7 @@ export function encodeEvent(name, v) {
 
 // ---------- instructions (IDL account order, signer/writable flags and arg layout) ----------
 const IX = new Map((IDL.instructions ?? []).map((x) => [x.name, x]));
-export const IX_NAMES = Object.freeze(["buy_pack", "credit_pack", "pay_fare", "pay_fare_evm", "sms_pay_fare", "set_sms_delegate", "revoke_sms_delegate"]);
+export const IX_NAMES = Object.freeze(["buy_pack", "credit_pack", "pay_fare", "pay_fare_evm", "sms_pay_fare", "set_sms_delegate", "set_sms_delegate_evm", "revoke_sms_delegate"]);
 
 /**
  * Generic builder: `args` keyed by IDL arg names, `accounts` keyed by IDL account names (snake_case).
@@ -261,10 +268,10 @@ export function buyPackIx({ payer, payerToken, kind, owner, fares }) {
   });
 }
 /** credit_pack(kind, owner, fares, rail_ref): allowlisted operator moves backing USDC from ITS token account (R4). */
-export function creditPackIx({ operator, operatorToken, kind, owner, fares, railRef }) {
+export function creditPackIx({ operator, operatorToken, mint, kind, owner, fares, railRef }) {
   return buildIx("credit_pack", { kind, owner: ownerToBytes32(owner, kind), fares, rail_ref: ref(railRef, 32) }, {
-    operator, config: configPda(), rate_feed: rateFeedPda(), pass: farePassPda(owner, kind), operator_token: operatorToken,
-    vault: vaultPda(), token_program: TOKEN_PROGRAM_ID, system_program: SystemProgram.programId,
+    operator, config: configPda(), rate_feed: rateFeedPda(), pass: farePassPda(owner, kind), operator_token: operatorToken ?? ataOf(operator, mint),
+    vault: vaultPda(), token_program: TOKEN_PROGRAM_ID, system_program: SystemProgram.programId, receipt: railReceiptPda(operator, ref(railRef, 32)),
   });
 }
 /** pay_fare(fares, fare_ref): Solana-owned pass, the owner signs; the relayer is only the fee payer. */
@@ -286,15 +293,31 @@ export function smsPayFareIx({ delegate, pass, unitName, driverToken, treasury, 
 export function setSmsDelegateIx({ owner, delegate, maxFaresPerDay }) {
   return buildIx("set_sms_delegate", { delegate, max_fares_per_day: maxFaresPerDay }, { owner, pass: farePassPda(owner, KIND.SOLANA) });
 }
+/** set_sms_delegate_evm: relayer submits; secp256k1 ix RIGHT BEFORE (message = evmSmsMessage). */
+export function setSmsDelegateEvmIx({ submitter, evmOwner, delegate, maxFaresPerDay, nonce, expiry }) {
+  return buildIx("set_sms_delegate_evm", { delegate, max_fares_per_day: maxFaresPerDay, nonce, expiry }, {
+    submitter, pass: farePassPda(evmOwner, KIND.EVM), instructions: SYSVAR_INSTRUCTIONS_ID, config: configPda(),
+  });
+}
 export function revokeSmsDelegateIx({ signer, pass }) {
   return buildIx("revoke_sms_delegate", {}, { signer, pass });
 }
 
 // ---------- Coco / EVM message ("Coco signs, Solana verifies") ----------
-/** The exact text the Coco wallet personal_signs (lib.rs pay_fare_evm): base58 program/pass/unit, decimal n, nonce, expiry. */
-export function evmFareMessage({ pass, unit, fares, nonce, expiry }) {
-  return [EVM_MESSAGE_VERSION, PROGRAM_ID.toBase58(), new PublicKey(pass).toBase58(), new PublicKey(unit).toBase58(),
+const CLUSTER_RE = /^[a-z0-9-]{1,16}$/;
+function clusterTag(cluster) {
+  if (typeof cluster !== "string" || !CLUSTER_RE.test(cluster)) throw new ContractError("BAD_CLUSTER", "cluster tag required (Config.cluster, e.g. 'devnet')");
+  return cluster;
+}
+/** lib.rs 0.2 pay_fare_evm: "PASAJE v1|<cluster>|<program>|<pass>|<unit>|<fares>|<nonce>|<expiry>" (cluster = Config.cluster). */
+export function evmFareMessage({ cluster, pass, unit, fares, nonce, expiry }) {
+  return [EVM_MESSAGE_VERSION, clusterTag(cluster), PROGRAM_ID.toBase58(), new PublicKey(pass).toBase58(), new PublicKey(unit).toBase58(),
     String(fares), String(nonce), String(expiry)].join("|");
+}
+/** lib.rs 0.2 set_sms_delegate_evm: "PASAJE v1|<cluster>|<program>|<pass>|SMS|<delegate>|<max>|<nonce>|<expiry>". */
+export function evmSmsMessage({ cluster, pass, delegate, maxFaresPerDay, nonce, expiry }) {
+  return [EVM_MESSAGE_VERSION, clusterTag(cluster), PROGRAM_ID.toBase58(), new PublicKey(pass).toBase58(), "SMS",
+    new PublicKey(delegate).toBase58(), String(maxFaresPerDay), String(nonce), String(expiry)].join("|");
 }
 /** EIP-191 personal_sign bytes: "\x19Ethereum Signed Message:\n" + byteLength + message. */
 export function personalSignBytes(message) {
@@ -339,11 +362,12 @@ export function alignWithIdl(idl = IDL) {
   if (idl?.address !== PROGRAM_ID.toBase58()) issues.push(`program id ${idl?.address} != ${PROGRAM_ID.toBase58()}`);
   const BUILT = {
     buy_pack: ["payer", "config", "rate_feed", "pass", "payer_token", "vault", "token_program", "system_program"],
-    credit_pack: ["operator", "config", "rate_feed", "pass", "operator_token", "vault", "token_program", "system_program"],
+    credit_pack: ["operator", "config", "rate_feed", "pass", "operator_token", "vault", "token_program", "system_program", "receipt"],
     pay_fare: ["owner", "config", "pass", "unit", "driver_token", "treasury", "vault", "token_program"],
     pay_fare_evm: ["submitter", "config", "pass", "unit", "driver_token", "treasury", "vault", "instructions", "token_program"],
     sms_pay_fare: ["delegate", "config", "pass", "unit", "driver_token", "treasury", "vault", "token_program"],
     set_sms_delegate: ["owner", "pass"],
+    set_sms_delegate_evm: ["submitter", "pass", "instructions", "config"],
     revoke_sms_delegate: ["signer", "pass"],
   };
   for (const n of IX_NAMES) {

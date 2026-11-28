@@ -1,5 +1,5 @@
 // Rail a) direct Solana wallet: unsigned buy_pack tx; the buyer signs, the relayer pays the fee (or the buyer if no relayer).
-import { web3, KIND, buyPackIx } from "../program-contract.mjs";
+import { web3, KIND, buyPackIx, ataOf } from "../program-contract.mjs";
 import { ApiError } from "../intents.mjs";
 import { validateOrderInput } from "./index.mjs";
 import { chainQuote } from "./quote.mjs";
@@ -16,7 +16,7 @@ export function solanaDirectRail({ reader, relayer }) {
       const payer = new web3.PublicKey(fp ?? owner);
       const msg = new web3.TransactionMessage({
         payerKey: payer, recentBlockhash: await reader.latestBlockhash(),
-        instructions: [buyPackIx({ buyer: owner, payer, mint: q.mint, fares })],
+        instructions: [buyPackIx({ payer: owner, payerToken: ataOf(owner, q.mint), kind: KIND.SOLANA, owner, fares })],
       }).compileToV0Message();
       return { rail: "solana-direct", owner, fares, quote: q, fee_payer: payer.toBase58(),
         tx: Buffer.from(new web3.VersionedTransaction(msg).serialize()).toString("base64"),

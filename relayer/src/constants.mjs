@@ -22,8 +22,12 @@ export function farePassPda(kind, owner32) {
   const o = Buffer.from(owner32);
   return pda(Buffer.from("farepass"), kind === KIND_EVM ? o.subarray(12) : o);
 }
-/** FarePass account size: 8 discriminator + INIT_SPACE 122 (rent the program charges the buy_pack payer once). */
-export const FARE_PASS_SIZE = 8 + 122;
+/** FarePass account size: 8 discriminator + INIT_SPACE 187 (lib.rs 0.2; rent the program charges the buy_pack payer once). */
+export const FARE_PASS_SIZE = 8 + 187;
+export const SYSVAR_RECENT_BLOCKHASHES_ID = new PublicKey("SysvarRecentB1ockHashes11111111111111111111");
+/** System program instruction tag of AdvanceNonceAccount (u32 LE). */
+export const SYSTEM_ADVANCE_NONCE = 4;
+export const NONCE_ACCOUNT_SIZE = 80;
 
 /** Anchor instruction discriminator: sha256("global:<name>")[0..8]. */
 export const disc = (name) => createHash("sha256").update(`global:${name}`).digest().subarray(0, 8);
@@ -61,11 +65,12 @@ export const SCHEMAS = Object.freeze({
       return null;
     } },
   // fares u8 + fare_ref [u8;16]
-  pay_fare: { dataLen: 8 + 1 + 16, accounts: 8, signer: "user", writable: [1, 2, 3, 4, 5, 6],
+  // + optional Solana Pay `reference` (read-only, non-signer) as a 9th account
+  pay_fare: { dataLen: 8 + 1 + 16, accounts: 8, refOptional: true, signer: "user", writable: [1, 2, 3, 4, 5, 6],
     fixed: { 1: CONFIG, 6: VAULT, 7: TOKEN_PROGRAM_ID }, derived: { 2: (a) => farePassPda(KIND_SOLANA, a[0].toBuffer()) },
     args: faresArg(1, 5) },
   // fares u8 + nonce u64 + expiry i64 ; submitter = relayer
-  pay_fare_evm: { dataLen: 8 + 1 + 8 + 8, accounts: 9, signer: "relayer", writable: [1, 2, 3, 4, 5, 6],
+  pay_fare_evm: { dataLen: 8 + 1 + 8 + 8, accounts: 9, refOptional: true, signer: "relayer", writable: [1, 2, 3, 4, 5, 6],
     fixed: { 1: CONFIG, 6: VAULT, 7: SYSVAR_INSTRUCTIONS_ID, 8: TOKEN_PROGRAM_ID }, args: faresArg(1, 5) },
   // fares u8 + fare_ref [u8;16] ; signer = the pass's SMS delegate (backend key)
   sms_pay_fare: { dataLen: 8 + 1 + 16, accounts: 8, signer: "user", writable: [1, 2, 3, 4, 5, 6],
@@ -73,9 +78,9 @@ export const SCHEMAS = Object.freeze({
   // delegate pubkey + max_fares_per_day u32
   set_sms_delegate: { dataLen: 8 + 32 + 4, accounts: 2, signer: "user", writable: [1],
     derived: { 1: (a) => farePassPda(KIND_SOLANA, a[0].toBuffer()) } },
-  // delegate pubkey + max u32 + nonce u64 + expiry i64 ; submitter = relayer
-  set_sms_delegate_evm: { dataLen: 8 + 32 + 4 + 8 + 8, accounts: 3, signer: "relayer", writable: [1],
-    fixed: { 2: SYSVAR_INSTRUCTIONS_ID } },
+  // delegate pubkey + max u32 + nonce u64 + expiry i64 ; submitter = relayer ; lib.rs 0.2 adds config (read-only, last)
+  set_sms_delegate_evm: { dataLen: 8 + 32 + 4 + 8 + 8, accounts: 4, signer: "relayer", writable: [1],
+    fixed: { 2: SYSVAR_INSTRUCTIONS_ID, 3: CONFIG } },
   // no args ; signer = pass owner or its delegate
   revoke_sms_delegate: { dataLen: 8, accounts: 2, signer: "user", writable: [1] },
 });
