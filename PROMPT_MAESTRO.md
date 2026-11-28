@@ -151,3 +151,14 @@ drivers: register unit, enable notifications. Unknown → hand-off to a human. K
 for ops workflows (daily reports).
 Firecrawl Local (`cargo install firecrawl-local`, owner approved; AGPL-3.0, used unmodified as a separate service;
 build with CARGO_TARGET_DIR on the D: work disk) → live USDC/Bs rate for set_rate + fare-change monitor (admin approves).
+
+## UI SPEC 2026-11-28 (owner) — SIMPLE AND BASIC, only these options
+Rider home = 5 big buttons, nothing else:
+1. **Pagar pasaje** — scan the driver's QR; if there is no camera (or it fails): **select the driver by unit ID or name**
+   (search/list from GET /units).
+2. **Consultar pasajes** — "Te quedan N pasajes" (+ offline payments available: K).
+3. **Preparar pago sin internet** — before travelling: creates/refreshes the offline slots.
+4. **Pagar sin internet** — partial-signed fare delivered by ONE SMS or by a signed QR the driver scans.
+5. **Comprar plan** — 5 USDC = 25 pasajes; inside Coco Wallet pay with Coco (or the other rails when available).
+Plus a **support/guide bot** (chat bubble) that answers questions and reads the rider's fares.
+Driver page: unit QR, live green "Pasaje recibido" cards, scan offline QR. No other screens for the MVP.
