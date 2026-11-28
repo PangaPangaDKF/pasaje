@@ -176,15 +176,18 @@ export function createOffline({ reader, relayer, file = null, nowS = () => Math.
         throw new ApiError("UNAUTHORIZED", 401, "firma de activación inválida o vencida: firma de nuevo con tu llave");
       }
     }
-    const flight = `${owner}|${delegate ?? ""}`;
-    if (setupsInFlight.has(flight)) return setupsInFlight.get(flight); // single flight per (owner, mode)
-    const t = now();
-    while (setupTimes.length && t - setupTimes[0] > 60_000) setupTimes.shift();
-    if (setupTimes.length >= maxSetupsPerMin) throw new ApiError("RATE_LIMITED", 429, "demasiadas activaciones ahora; intenta en un minuto");
-    setupTimes.push(t);
+    const flight = owner; // review #2: single flight per owner (any mode)
+    if (setupsInFlight.has(flight)) return setupsInFlight.get(flight);
     const p = (async () => {
       const pass = await readPass(owner);
       if (!pass || pass.fares_remaining === 0n) throw new ApiError("NO_PASS", 409, "compra un plan antes de activar los pagos sin internet");
+      if (!internal) {
+        // review #2: only riders WITH a pass reach the shared bucket (it guards the relayer's nonce rent)
+        const t = now();
+        while (setupTimes.length && t - setupTimes[0] > 60_000) setupTimes.shift();
+        if (setupTimes.length >= maxSetupsPerMin) throw new ApiError("RATE_LIMITED", 429, "demasiadas activaciones ahora; intenta en un minuto");
+        setupTimes.push(t);
+      }
       const onChain = delegateOf(pass);
       // checked BEFORE any nonce rent is spent: a kit whose delegate is not on-chain could never pay
       if (delegate !== undefined && onChain?.delegate !== delegate) {
@@ -236,7 +239,7 @@ export function createOffline({ reader, relayer, file = null, nowS = () => Math.
     if (!Number.isInteger(k) || k < 0 || k >= K_SLOTS) throw new ApiError("BAD_SLOT", 400, `k must be 0..${K_SLOTS - 1}`);
     const sigBytes = decodeSignature(signature); // length bounded BEFORE decoding
     if (!sigBytes) throw new ApiError("BAD_SIGNATURE", 400, "signature must be 64 bytes base58");
-    const key = `${owner}|${k}|${signature}`;
+    const key = `${owner}|${unitName}|${mode}|${k}|${signature}`; // review #1: unit + mode bound
     const fast = doneResult(store.data.redeems[key]);
     if (fast) return fast;
     return lock(`${owner}|${k}`, () => redeemLocked({ owner, unitName, k, signature, sigBytes, channel, key, mode }));

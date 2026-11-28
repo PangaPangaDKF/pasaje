@@ -132,6 +132,9 @@ test("coordinator: setup -> slots -> redeem rebuilds the phone's exact bytes, re
   const dup = await off.redeem({ owner, unit: "Unidad 14", k: 0, signature: sig });
   assert.equal(dup.duplicate, true);
   assert.equal(relayer.sent.length, 1, "duplicate SMS / QR does not relay again");
+  // review agy-delegado-api #1: the SAME receipt presented for ANOTHER bus is never "ok" (no free ride on Bus B)
+  await assert.rejects(off.redeem({ owner, unit: "Unidad 9", k: 0, signature: sig }), (e) => e.status >= 400);
+  assert.equal(relayer.sent.length, 1, "cross-unit replay relays nothing");
   await assert.rejects(off.redeem({ owner, unit: "Unidad 14", k: 0, signature: forged }), (e) => e.code === "SLOT_USED");
   await assert.rejects(off.redeem({ owner, unit: "Unidad 14", k: 4, signature: sig }), (e) => e.code === "NO_SLOT");
   await assert.rejects(off.redeem({ owner, unit: "Unidad 14", k: 9, signature: sig }), (e) => e.code === "BAD_SLOT");

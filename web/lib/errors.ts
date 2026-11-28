@@ -49,6 +49,8 @@ export function messageFor(e: unknown): string {
     if (e.kind === "offline") return "Sin conexión con el servidor de Pasaje. Revisa tu internet e intenta de nuevo.";
     if (e.kind === "rejected") return "Cancelaste la firma en tu billetera. No se cobró nada.";
     if (e.kind === "wallet") return e.message || "Tu billetera no pudo firmar. No se cobró nada.";
+    // SPL Token error 1 = insufficient funds (the usual cause: not enough test USDC for the plan)
+    if (e.code === "SIMULATION_FAILED" && /"Custom":1\}/.test(e.message)) return "No tienes USDC suficientes para este plan. Reclama tu kit de prueba (🎁) o recarga USDC y vuelve a intentar. No se cobró nada.";
     return BY_CODE[e.code] ?? (e.message ? `Error: ${e.message}` : `Error ${e.status || ""}`.trim());
   }
   return e instanceof Error ? e.message : String(e);

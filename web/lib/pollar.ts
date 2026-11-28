@@ -3,7 +3,7 @@
 // signSolanaTransaction needs an EXTERNAL wallet). So: Pollar = login + payment; the fares are credited by the API's
 // pollar rail to this phone's Pasaje key, which pays fares (0 SOL, relayer) and also works offline.
 export const POLLAR_KEY = (process.env.NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY || "").trim();
-export const POLLAR_FARES = 20; // the test kit (4 test USDC) pays exactly 20 fares at 0,20
+export const POLLAR_FARES = 25; // the test kit (5 test USDC) pays exactly the launch plan: 25 fares at 0,20
 
 /** Only a TESTNET publishable key may reach the browser. */
 export function pollarEnabled(key: string = POLLAR_KEY): boolean {

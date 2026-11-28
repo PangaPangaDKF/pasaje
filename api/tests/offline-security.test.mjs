@@ -201,14 +201,15 @@ test("#3 the redeem record is persisted BEFORE relaying and kept when the relay 
     throw new TypeError("fetch failed"); // network: we do not know whether it landed
   };
   await assert.rejects(off.redeem({ owner, unit: "Unidad 14", k: 0, signature }), (e) => e.code === "RELAY_UNCERTAIN" && e.status === 502);
-  const key = `${owner}|0|${signature}`;
-  assert.ok(onDiskAtRelay.redeems[key], "record written before the relay call");
-  assert.ok(JSON.parse(readFileSync(file, "utf8")).redeems[key], "kept after an uncertain outcome");
+  // review agy-delegado-api #1: the key also binds unit + mode -> look it up by owner + slot + signature
+  const keyIn = (redeems) => Object.keys(redeems).find((x) => x.startsWith(`${owner}|`) && x.endsWith(`|0|${signature}`));
+  assert.ok(keyIn(onDiskAtRelay.redeems), "record written before the relay call");
+  assert.ok(keyIn(JSON.parse(readFileSync(file, "utf8")).redeems), "kept after an uncertain outcome");
   // retry re-sends the identical bytes (safe: durable nonce) and completes
   relayer.relay = realRelay;
   const out = await off.redeem({ owner, unit: "Unidad 14", k: 0, signature });
   assert.equal(out.ok, true);
-  assert.equal(JSON.parse(readFileSync(file, "utf8")).redeems[key].state, "done");
+  { const r = JSON.parse(readFileSync(file, "utf8")).redeems; assert.equal(r[keyIn(r)].state, "done"); }
 });
 
 test("#3 a failing read AFTER the fare landed still returns ok and persists the receipt (no 500, no SLOT_USED on retry)", async () => {
@@ -228,7 +229,7 @@ test("#3 a failing read AFTER the fare landed still returns ok and persists the 
   const out = await off.redeem({ owner, unit: "Unidad 14", k: 0, signature });
   assert.equal(out.ok, true);
   assert.equal(out.fares_left, null);
-  assert.equal(JSON.parse(readFileSync(file, "utf8")).redeems[`${owner}|0|${signature}`].state, "done");
+  { const r = JSON.parse(readFileSync(file, "utf8")).redeems; assert.equal(r[Object.keys(r).find((x) => x.endsWith(`|0|${signature}`))].state, "done"); }
   assert.equal((await off.redeem({ owner, unit: "Unidad 14", k: 0, signature })).duplicate, true);
 });
 

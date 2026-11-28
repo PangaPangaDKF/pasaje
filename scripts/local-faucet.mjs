@@ -22,8 +22,9 @@ const admin = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path
 const mint = new PublicKey(JSON.parse(readFileSync(path.join(DATA, "local.json"), "utf8")).mint);
 const conn = new Connection(RPC, "confirmed");
 const busy = new Set();
-// Test kit (owner 2026-11-28): once per wallet, test USDC for 20 fares (20 x 0,20 = 4 USDC) + 0,01 SOL for fees.
-const CLAIM_USDC = BigInt(process.env.PSJ_CLAIM_USDC_UNITS || 4_000_000);
+// Test kit (owner 2026-11-28): once per wallet, test USDC for the launch plan (5 USDC = 25 fares at 0,20) + 0,01 SOL for fees.
+const CLAIM_USDC = BigInt(process.env.PSJ_CLAIM_USDC_UNITS || 5_000_000);
+const FARES = Number(CLAIM_USDC / 200_000n); // 0,20 USDC per fare
 const CLAIM_LAMPORTS = Number(process.env.PSJ_CLAIM_LAMPORTS || 10_000_000);
 const claims = createClaims({ file: path.join(DATA, "claims.json"), maxPerDay: Number(process.env.PSJ_CLAIM_MAX_PER_DAY || 300) });
 
@@ -40,7 +41,7 @@ http.createServer(async (req, res) => {
     let m;
     if (req.method === "GET" && (m = req.url.match(/^\/claim\/([1-9A-HJ-NP-Za-km-z]{32,44})$/))) {
       const c = claims.get(m[1]);
-      return send(res, 200, { claimed: !!c, kit: { usdc: usdc(CLAIM_USDC), sol: CLAIM_LAMPORTS / 1e9, fares: 20 }, ...(c ? { at: c.at } : {}) });
+      return send(res, 200, { claimed: !!c, kit: { usdc: usdc(CLAIM_USDC), sol: CLAIM_LAMPORTS / 1e9, fares: FARES }, ...(c ? { at: c.at } : {}) });
     }
     const isClaim = req.method === "POST" && req.url === "/claim";
     if (!isClaim && (req.method !== "POST" || req.url !== "/faucet")) return send(res, 404, { error: "NOT_FOUND" });
@@ -63,8 +64,8 @@ http.createServer(async (req, res) => {
         const sig = await sendAndConfirmTransaction(conn, tx, [admin], { commitment: "confirmed" });
         claims.record(k, { usdc: usdc(CLAIM_USDC), sol: CLAIM_LAMPORTS / 1e9, sig });
         console.log(JSON.stringify({ event: "claim", owner: `${k.slice(0, 4)}…${k.slice(-4)}`, sig: sig.slice(0, 12) }));
-        return send(res, 200, { ok: true, usdc: usdc(CLAIM_USDC), sol: CLAIM_LAMPORTS / 1e9, fares: 20, signature: sig, cluster: CLUSTER,
-          message: `¡Listo! Recibiste ${usdc(CLAIM_USDC)} USDC de prueba (alcanzan para 20 pasajes) y ${CLAIM_LAMPORTS / 1e9} SOL para comisiones.` });
+        return send(res, 200, { ok: true, usdc: usdc(CLAIM_USDC), sol: CLAIM_LAMPORTS / 1e9, fares: FARES, signature: sig, cluster: CLUSTER,
+          message: `¡Listo! Recibiste ${usdc(CLAIM_USDC)} USDC de prueba (alcanzan para ${FARES} pasajes) y ${CLAIM_LAMPORTS / 1e9} SOL para comisiones.` });
       }
       const ata = await getOrCreateAssociatedTokenAccount(conn, admin, mint, owner);
       const before = (await getAccount(conn, ata.address, "confirmed")).amount;

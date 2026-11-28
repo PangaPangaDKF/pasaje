@@ -18,3 +18,9 @@ test("claim copy is Spanish and carries the kit", () => {
   assert.equal(claimMessage({ ok: false, error: "ALREADY_CLAIMED", message: "Esta billetera ya reclamó su kit de prueba." }), "Esta billetera ya reclamó su kit de prueba.");
   assert.match(claimMessage({ ok: true }), /Listo/);
 });
+
+test("buy failure for missing USDC reads in plain Spanish", async () => {
+  const { messageFor, PasajeError } = await import("../lib/errors.ts");
+  const m = messageFor(new PasajeError("http", "SIMULATION_FAILED", 'simulation failed: {"InstructionError":[0,{"Custom":1}]}', 400));
+  assert.match(m, /No tienes USDC suficientes/);
+});

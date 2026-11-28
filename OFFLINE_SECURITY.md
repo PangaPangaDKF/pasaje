@@ -56,3 +56,21 @@ for > 100 s (killed by `timeout`); `relayer/tests/nonce-security.test.mjs` = 7/7
 - Multi-process / multi-instance writers on the same JSON files (needs SQLite or a lock file).
 - Reclaiming rent of nonce accounts of riders who stop using the app (close + withdraw).
 - Per-IP limits on the API (the relayer has them on `/relay`; setup is now authenticated and capped).
+
+## Cross-vendor reviews 2026-11-28 (agy-pro) — triage by the director
+
+Reviews: `revisiones/agy-x402.md`, `revisiones/agy-delegado-relayer.md`, `revisiones/agy-delegado-api.md`.
+
+| Finding | Verdict | Action |
+|---|---|---|
+| x402 #1 HIGH uncertain lock forever | CONFIRMED | FIXED: uncertain payments reconciled by `status(sig)`; failed/expired released (test) |
+| x402 #2 HIGH "already processed" asks to pay twice | CONFIRMED | FIXED: verified tx checked on chain and settled (test) |
+| x402 #3/#5 MEDIUM replay set growth, RPC without timeouts | CONFIRMED | FIXED: failed sig leaves the set; request timeouts, tolerant polling, history search |
+| x402 #4 MEDIUM in-memory uncertain lost on restart | PLAUSIBLE | OPEN (mock aggregator; production keeps a persisted pending_tx) |
+| x402 #6 mainnet guard by URL text | PLAUSIBLE | OPEN: add a genesis-hash check before a real deployment |
+| relayer #2 HIGH fake delegate burns a nonce | MITIGATED | the relayer simulates every tx before co-signing (relayer.mjs: simulate -> send): a non-delegate fails simulation, nothing is sent, the nonce does not advance |
+| relayer #1 HIGH EVM secp payload not verified off-chain | PRE-EXISTING | the program verifies on chain; simulation blocks bad ones before sending. OPEN: verify secp256k1 off-chain to save RPC |
+| relayer #3/#4 rent race, read-only accounts | PRE-EXISTING | OPEN (low impact on devnet) |
+| api #1 HIGH receipt of Bus A replayed as ok for Bus B | CONFIRMED | FIXED: idempotency key binds unit + mode (test: cross-unit replay refused, nothing relayed) |
+| api #2 HIGH global setup bucket DoS / single-flight per mode | CONFIRMED | FIXED: single flight per owner; bucket only after the pass check; internal callers exempt |
+| api #3–#9 MEDIUM/LOW | PLAUSIBLE | OPEN, listed in the review file |
