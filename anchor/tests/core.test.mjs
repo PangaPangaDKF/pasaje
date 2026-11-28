@@ -38,14 +38,15 @@ test("units: normalized-name PDA, duplicate refused, wrong hash/owner refused, d
   assert.equal(acc.active, true);
   // same normalized name by another driver -> PDA already in use
   const d2 = env.user();
-  expectFail(await env.run(B.registerUnit(d2.kp.publicKey, d2.ta, "unidad 14 petare", "x"), [d2.kp]), "already in use");
+  const A = env.admin; // approver (anti-squatting co-signer)
+  expectFail(await env.run(B.registerUnit(d2.kp.publicKey, d2.ta, "unidad 14 petare", "x", A.publicKey), [d2.kp, A]), "already in use");
   // hash of a different name
-  const bad = await program_registerWithHash(d2, "Unidad 15", C.unitNameHash("Unidad 16"));
-  expectFail(env.send([bad], [d2.kp]), "NameHashMismatch");
+  const bad = await program_registerWithHash(d2, "Unidad 15", C.unitNameHash("Unidad 16"), A.publicKey);
+  expectFail(env.send([bad], [d2.kp, A]), "NameHashMismatch");
   // payout token account not owned by the driver
-  expectFail(await env.run(B.registerUnit(d2.kp.publicKey, env.treasury, "Unidad 15", "x"), [d2.kp]), "ConstraintTokenOwner");
+  expectFail(await env.run(B.registerUnit(d2.kp.publicKey, env.treasury, "Unidad 15", "x", A.publicKey), [d2.kp, A]), "ConstraintTokenOwner");
   // name too long
-  expectFail(await env.run(B.registerUnit(d2.kp.publicKey, d2.ta, "x".repeat(33), "x"), [d2.kp]), "InvalidName");
+  expectFail(await env.run(B.registerUnit(d2.kp.publicKey, d2.ta, "x".repeat(33), "x", A.publicKey), [d2.kp, A]), "InvalidName");
   // set active / payout: driver only
   expectFail(await env.run(B.setUnitActive(d2.kp.publicKey, u.name, false), [d2.kp]), "Unauthorized");
   const r = await env.run(B.setUnitActive(u.kp.publicKey, u.name, false), [u.kp]);
@@ -58,10 +59,10 @@ test("units: normalized-name PDA, duplicate refused, wrong hash/owner refused, d
 });
 
 // register_unit with an arbitrary hash (the client builder always computes the right one)
-async function program_registerWithHash(d, name, hash) {
+async function program_registerWithHash(d, name, hash, approver) {
   const unit = PublicKey.findProgramAddressSync([Buffer.from("unit"), hash], C.PROGRAM_ID)[0];
   return program.methods.registerUnit(Array.from(hash), name, "x").accountsStrict({
-    driver: d.kp.publicKey, config: C.CONFIG, unit, driverToken: d.ta, systemProgram: SystemProgram.programId,
+    driver: d.kp.publicKey, config: C.CONFIG, unit, driverToken: d.ta, systemProgram: SystemProgram.programId, approver,
   }).instruction();
 }
 
@@ -81,8 +82,8 @@ test("buy_pack: price = ceil(fare/rate), backing in the vault, PackBought; stale
   assert.equal(e.data.amount.toString(), (25n * PRICE).toString());
   // ceil: 220.00 Bs at 36.6111 Bs/USD = 6.0091064... token -> 6009107 base units (rounded up)
   assert.equal(C.farePrice(22_000, 6, 366_111), 6_009_107n);
-  // the program rounds up the same way
-  expectOk(await env.setRate(366_111));
+  // the program rounds up the same way (a 7x rate move needs the admin override + interval)
+  expectOk(await env.forceRate(366_111));
   const gift = env.wallet();
   expectOk(await env.buy(rider, C.KIND_SOLANA, gift.publicKey, 1));
   assert.equal(env.pass(C.farePassPda(C.KIND_SOLANA, gift.publicKey)).pricePerFare.toString(), "6009107");
@@ -202,7 +203,8 @@ test("mixed prices: fares bought at two rates are paid by value; nothing strande
   const u = await env.driverUnit();
   const rider = env.user(50n * USDC);
   expectOk(await env.buy(rider, C.KIND_SOLANA, rider.kp.publicKey, 3)); // 0.88
-  expectOk(await env.setRate(3_000_000));                                 // 300 Bs/USD -> 0.733334
+  env.warp(60);                                                           // min rate interval
+  expectOk(await env.setRate(3_000_000));                                 // 300 Bs/USD -> 0.733334 (+20 %)
   expectOk(await env.buy(rider, C.KIND_SOLANA, rider.kp.publicKey, 2));
   const p2 = C.farePrice(22_000, 6, 3_000_000);
   const total = 3n * PRICE + 2n * p2;
@@ -236,7 +238,8 @@ test("invariant: vault == sum(pass.backing) == config.total_backing over a 100-s
       await env.run(B.creditPack(op.kp.publicKey, op.ta, C.KIND_SOLANA, rider.kp.publicKey, 1 + rnd(4), "r" + step), [op.kp]);
     } else if (k < 5) {
       env.warp(600);
-      await env.setRate(2_000_000 + rnd(2_000_000)); // rate moves
+      const cur = BigInt(env.account("RateFeed", C.RATE).bsPerUsdE4.toString());
+      expectOk(await env.setRate(cur * BigInt(80 + rnd(41)) / 100n)); // rate moves within +-20 %
     } else {
       const r = await env.pay(rider, units[rnd(2)], 1 + rnd(5));
       if (r.ok) paidOut += BigInt(events(r.logs).find((x) => x.name === "farePaid").data.amount.toString());

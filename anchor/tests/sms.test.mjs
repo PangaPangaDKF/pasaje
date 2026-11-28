@@ -11,7 +11,8 @@ async function smsSetup(max = 3) {
   const backend = env.wallet();
   const pass = C.farePassPda(C.KIND_SOLANA, rider.kp.publicKey);
   expectOk(await env.run(B.setSmsDelegate(rider.kp.publicKey, backend.publicKey, max), [rider.kp]));
-  const sms = (n, who = backend) => env.run(B.smsPayFare(who.publicKey, pass, u.name, u.ta, env.treasury, n, "sms"), [who]);
+  let seq = 0; // each SMS fare has its own fare_ref (same ref = retry, refused)
+  const sms = (n, who = backend) => env.run(B.smsPayFare(who.publicKey, pass, u.name, u.ta, env.treasury, n, `sms-${seq++}`), [who]);
   return { env, u, rider, backend, pass, sms };
 }
 

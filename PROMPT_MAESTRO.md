@@ -108,3 +108,46 @@ The demo path that MUST work end-to-end on devnet, in this order, before anythin
 Front-end for the MVP = one web app (rider + driver pages) that opens in a phone browser. Native app (fork of
 pago-local/mobile) and the Coco mini-app reuse the same payment code AFTER the MVP works.
 SMS offline, coros de lucha, x402, liquidity = after the MVP. Then: video + pitch to sell it.
+
+## PRICING DECISION 2026-11-27 (owner)
+- Reference rate = market USDC price in bolívares (owner: "el USDC está en 1.000 Bs"), configurable in Config/RateFeed
+  (not necessarily the BCV rate). Fare 230 Bs ⇒ 0.23 USDC per fare at 1,000 Bs/USDC.
+- Launch plan: **5 USDC = 25 fares** (= 200 Bs per fare, a 13 % discount vs 230 Bs). Plans are configurable
+  (price_usdc, fares).
+- DECIDED by the owner: the driver receives the plan value per fare in stablecoin (option A). His gain is not the
+  bolívar amount: it is protection from inflation (stable value), instant verified payment, and no time lost checking
+  transfers. At scale, stablecoin rails + efficiency open the door to public/private financing.
+- MVP focus (owner): sell the WORKING idea and the use of Solana tech/tools; do not argue business-model math in the
+  MVP, pitch or video. Do not invent doubts about the idea; flag only real technical blockers.
+
+## OFFLINE DESIGN UPDATE 2026-11-27 (owner) — partial signing + durable nonce + SMS (see OFFLINE_FIRMA_PARCIAL.md)
+Product point 6 becomes: the rider's phone signs the fare OFFLINE (Solana partial signing; durable nonce prepared
+online; fee payer = relayer fixed before signing), sends `PSJ <unidad> <k> <firma>` in ONE SMS paid from saldo; the
+backend rebuilds the identical message, verifies the rider's signature, co-signs as fee payer and submits. The
+delegate/PIN SMS path remains only as fallback.
+- Messaging provider (premium short code) charges a commission in phone saldo for `SALDO` (fares left) and `PSJ`
+  (offline fare) — Pasaje records the provider's signed billing callback; mock aggregator for the hackathon.
+
+## FINAL SCOPE 2026-11-27 (owner) — this is the stack to finish
+1. ONLINE: rider page scans the driver's QR → builds the tx → fare charged + debited ("te quedan N-1") → driver notified.
+2. OFFLINE by reading the QR: the driver's static QR (unit id) is scanned without data; the phone builds + signs the
+   partial-signing tx (durable nonce, fee payer = relayer) offline and delivers it by (a) ONE SMS to the messaging
+   provider when there is signal, or (b) a SIGNED QR the DRIVER scans with his online phone → backend verifies the
+   rider's signature, co-signs as fee payer, submits, notifies. Neither driver nor provider can forge a fare.
+3. ONE WEB PAGE, openable in a phone browser AND inside Coco Wallet (WebView). Inside Coco: buy the plan with Coco USDC
+   and pay online with "Coco signs, Solana verifies" (pay_fare_evm). Offline payments run in the browser page (service
+   worker cache + the rider's Solana device key); a Coco WebView cannot open without data.
+4. Pasaje holds a bolívar balance to pay the messaging provider live (SMS + commissions); plan revenue covers those
+   costs (record each provider charge; never touch the rider's saldo directly).
+5. Business model = stablecoin (USDC) volume flowing through the app at scale. No business math in the MVP pitch.
+
+## SUPPORT & GUIDE AGENT 2026-11-27 (owner: "n8n o lo aprendido para un agente de soporte y guía")
+Reuse the restaurant bot's proven patterns (restaurante/bot: Spanish parser with guard + fixed replies, human hand-off
+to a Telegram admin group, webhook signature check, PII redaction; channels WhatsApp/yCloud, Telegram) and
+pago-local/asistente (explain before acting + explicit "sí"). Build it as a light Node service inside api/ (no new n8n
+instance now: memory). Riders: how to buy a plan, "¿cuántos pasajes me quedan?" (reads chain), how to pay offline;
+drivers: register unit, enable notifications. Unknown → hand-off to a human. Knowledge = Pasaje docs + Firecrawl Local
+(routes, fare announcements). Rules/fixed answers first; LLM optional (never the restaurant's DeepSeek key). n8n later
+for ops workflows (daily reports).
+Firecrawl Local (`cargo install firecrawl-local`, owner approved; AGPL-3.0, used unmodified as a separate service;
+build with CARGO_TARGET_DIR on the D: work disk) → live USDC/Bs rate for set_rate + fare-change monitor (admin approves).

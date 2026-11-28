@@ -52,6 +52,15 @@ export class Env {
     this.setTime(T0);
     this.admin = this.wallet();
     this.rateAuth = this.wallet();
+    this.cluster = "localnet";
+  }
+  /** Rewrites the ProgramData upgrade authority (LiteSVM loads the program with none). */
+  setUpgradeAuthority(key) {
+    const a = this.svm.getAccount(C.PROGRAM_DATA);
+    const d = Buffer.from(a.data);
+    d[12] = key ? 1 : 0;
+    (key ? new PublicKey(key).toBuffer() : Buffer.alloc(32)).copy(d, 13);
+    this.svm.setAccount(C.PROGRAM_DATA, { ...a, data: d });
   }
   wallet(sol = 100) {
     const kp = Keypair.generate();
@@ -125,18 +134,25 @@ export class Env {
     this.treasuryOwner = this.wallet();
     this.treasury = this.tokenAccount(this.treasuryOwner.publicKey);
     this.feeBps = feeBps;
+    this.setUpgradeAuthority(this.admin.publicKey); // the deployer initialises
     expectOk(await this.run(B.initConfig(this.admin.publicKey, this.mint, this.treasury, {
-      fareBsCents, feeBps, rateAuthority: this.rateAuth.publicKey, maxRateAgeS,
+      fareBsCents, feeBps, rateAuthority: this.rateAuth.publicKey, maxRateAgeS, cluster: this.cluster,
     }), [this.admin]));
     if (setRate) expectOk(await this.setRate(rateE4));
     return this;
   }
   setRate(rateE4, signer = this.rateAuth) { return this.run(B.setRate(signer.publicKey, rateE4), [signer]); }
+  /** Moves the clock past the min rate interval and arms the admin override, then sets the rate. */
+  async forceRate(rateE4) {
+    this.warp(60);
+    expectOk(await this.run(B.allowRateJump(this.admin.publicKey), [this.admin]));
+    return this.setRate(rateE4);
+  }
 
-  /** Driver wallet + payout account + registered unit. */
-  async driverUnit(name = "Unidad 14", route = "Petare - Chacao") {
+  /** Driver wallet + payout account + registered unit (approved by `approver`, default the admin). */
+  async driverUnit(name = "Unidad 14", route = "Petare - Chacao", approver = this.admin) {
     const d = this.user();
-    expectOk(await this.run(B.registerUnit(d.kp.publicKey, d.ta, name, route), [d.kp]));
+    expectOk(await this.run(B.registerUnit(d.kp.publicKey, d.ta, name, route, approver.publicKey), [d.kp, approver]));
     return { ...d, name };
   }
   buy(payer, kind, owner, fares) { return this.run(B.buyPack(payer.kp.publicKey, payer.ta, kind, owner, fares), [payer.kp]); }
@@ -147,11 +163,11 @@ export class Env {
   async payEvm(relayer, evm, unit, { fares, nonce, expiry, signer = evm, signed = {}, driverToken = unit.ta }) {
     const pass = C.farePassPda(C.KIND_EVM, evm.address);
     const msg = C.evmFareMessage({
-      pass, unit: C.unitPda(signed.unitName ?? unit.name),
+      cluster: signed.cluster ?? this.cluster, pass, unit: C.unitPda(signed.unitName ?? unit.name),
       fares: signed.fares ?? fares, nonce: signed.nonce ?? nonce, expiry: signed.expiry ?? expiry,
     });
     const signature = signer.signRaw(msg);
-    const ixs = await B.payFareEvmIxs(relayer.publicKey, evm.address, unit.name, driverToken, this.treasury, { fares, nonce, expiry, signature });
+    const ixs = await B.payFareEvmIxs(relayer.publicKey, evm.address, unit.name, driverToken, this.treasury, { cluster: this.cluster, fares, nonce, expiry, signature });
     // the precompile carries the message the signer actually signed
     ixs[0] = C.secp256k1Ix({ ethAddress: signer.address, signature, message: msg, ixIndex: 0 });
     return { ixs, msg, signature };
