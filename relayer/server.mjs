@@ -25,6 +25,7 @@ const tokenOk = (got, want) => {
   return a.length === b.length && timingSafeEqual(a, b);
 };
 
+const CLIENT_RE = /^[0-9A-Fa-f:.]{2,45}$/;
 export function makeServer(relayer, { trustProxy = false, adminToken = process.env.RELAYER_ADMIN_TOKEN || "" } = {}) {
   const json = (res, status, body) => {
     res.writeHead(status, {
@@ -45,7 +46,11 @@ export function makeServer(relayer, { trustProxy = false, adminToken = process.e
       if (!isSetup && (req.method !== "POST" || req.url !== "/relay")) return json(res, 404, { error: "NOT_FOUND" });
       if (isSetup && !adminToken) return json(res, 503, { error: "DISABLED", message: "offline setup disabled: missing RELAYER_ADMIN_TOKEN" });
       if (isSetup && !tokenOk(req.headers["x-relayer-token"], adminToken)) return json(res, 401, { error: "UNAUTHORIZED" });
-      const ip = (trustProxy && String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim()) || req.socket.remoteAddress;
+      // The Pasaje API calls us from 127.0.0.1 for EVERY rider: with the shared admin token it tells us the rider's IP
+      // (x-pasaje-client), so limits and bans are per rider, not one global "127.0.0.1" bucket anyone could get banned.
+      const fwd = String(req.headers["x-pasaje-client"] ?? "");
+      const viaApi = adminToken && CLIENT_RE.test(fwd) && tokenOk(req.headers["x-relayer-token"], adminToken);
+      const ip = viaApi ? `c:${fwd}` : (trustProxy && String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim()) || req.socket.remoteAddress;
       let size = 0;
       const chunks = [];
       for await (const c of req) {

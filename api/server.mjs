@@ -37,6 +37,18 @@ async function readRaw(req) {
 }
 const parseJson = (raw) => { try { return JSON.parse(raw.toString("utf8") || "{}"); } catch { throw new ApiError("BAD_JSON", 400, "body is not JSON"); } };
 
+/**
+ * The rider's IP for the relayer's per-client limits. Path: phone -> Vercel (sets x-forwarded-for to the real client)
+ * -> Cloudflare tunnel -> Next proxy -> here, so the LEFTMOST x-forwarded-for entry is the rider. Malformed = socket.
+ */
+export function clientIp(req) {
+  const first = String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim().replace(/^::ffff:/, "");
+  if (/^[0-9A-Fa-f:.]{2,45}$/.test(first)) return first;
+  const cf = String(req.headers["cf-connecting-ip"] ?? "").trim();
+  if (/^[0-9A-Fa-f:.]{2,45}$/.test(cf)) return cf;
+  return String(req.socket?.remoteAddress ?? "").replace(/^::ffff:/, "") || null;
+}
+
 export function makeServer({ intents, rails, relayer, operator, offline, rate, alerts, fares }) {
   const send = (res, status, body) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*",
@@ -78,8 +90,8 @@ export function makeServer({ intents, rails, relayer, operator, offline, rate, a
     ["GET", /^\/units\/([^/]+)$/, async (m) => intents.unitInfo(decodeURIComponent(m[1]))],
     ["GET", /^\/pass\/([^/]+)$/, async (m) => intents.passInfo(decodeURIComponent(m[1]))],
     ["POST", /^\/pay\/intent$/, async (_m, raw) => intents.payIntent(parseJson(raw))],
-    ["POST", /^\/pay\/evm$/, async (_m, raw) => intents.payEvm(parseJson(raw))],
-    ["POST", /^\/pay\/submit$/, async (_m, raw) => intents.submitSolana(parseJson(raw))],
+    ["POST", /^\/pay\/evm$/, async (_m, raw, req) => intents.payEvm(parseJson(raw), clientIp(req))],
+    ["POST", /^\/pay\/submit$/, async (_m, raw, req) => intents.submitSolana(parseJson(raw), clientIp(req))],
     ["GET", /^\/rails$/, async () => ({ rails: rails.list() })],
     ["POST", /^\/rails\/([\w-]+)\/order$/, async (m, raw) => rail(m[1]).order(parseJson(raw))],
     ["GET", /^\/rails\/([\w-]+)\/order\/([0-9a-f]{16})$/, async (m) => {

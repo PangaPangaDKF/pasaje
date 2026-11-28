@@ -22,6 +22,7 @@ export function supabaseSink({ url = process.env.SUPABASE_URL, key = supabaseKey
         method: "POST",
         headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json", prefer: "resolution=ignore-duplicates,return=minimal" },
         body: JSON.stringify(paymentRow(p)),
+        signal: AbortSignal.timeout(8_000),
       });
       if (!r.ok) throw new Error(`supabase ${r.status}`);
       return { ok: true };
@@ -41,7 +42,15 @@ export function jsonlSink({ file }) {
   };
 }
 
-/** Supabase when configured, else JSONL. */
+/** Supabase when configured (a failed write falls back to the JSONL so the backfill can upload it later), else JSONL. */
 export function paymentsSink({ supabase = supabaseSink(), file }) {
-  return supabase.status().enabled ? supabase : jsonlSink({ file });
+  if (!supabase.status().enabled) return jsonlSink({ file });
+  const local = jsonlSink({ file });
+  return {
+    ...supabase,
+    async write(p) {
+      try { return await supabase.write(p); }
+      catch (e) { await local.write(p); return { ok: true, fallback: "jsonl", error: String(e?.message ?? e).slice(0, 80) }; }
+    },
+  };
 }

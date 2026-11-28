@@ -104,10 +104,11 @@ export function firecrawlMarkdown(url, { bin = process.env.FIRECRAWL_LOCAL_BIN |
 }
 
 /** Service: GET /tarifas and /tarifas/cotizar. The published-fare scrape is cached (ttl) and never blocks a quote. */
-export function createFareService({ rate, scrape = firecrawlMarkdown, sourceUrl = process.env.PASAJE_FARE_SOURCE_URL || FUENTES.urbano.url, nowMs = Date.now, ttlMs = 6 * 3600_000 } = {}) {
+export function createFareService({ rate, scrape = firecrawlMarkdown, sourceUrl = process.env.PASAJE_FARE_SOURCE_URL || FUENTES.urbano.url, nowMs = Date.now, ttlMs = 6 * 3600_000, failTtlMs = 5 * 60_000 } = {}) {
   let cache = null, at = 0, inflight = null;
   async function publicado() {
     if (cache && nowMs() - at < ttlMs) return cache;
+    if (!cache && at && nowMs() - at < failTtlMs) return null; // a failed scrape is remembered (audit: no 60 s per visit)
     inflight ??= (async () => {
       try { cache = { ...parsePublicado(await scrape(sourceUrl)), via: "firecrawl", url: sourceUrl }; if (cache.bs == null) cache = null; }
       catch { cache = cache ?? null; }

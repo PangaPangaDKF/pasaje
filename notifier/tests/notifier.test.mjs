@@ -113,6 +113,17 @@ test("payments sink: server key from SUPABASE_KEY, else SUPABASE_KEY_FILE (trimm
   assert.equal(supabaseSink({ url: "https://sb.example", key: supabaseKey({ SUPABASE_KEY_FILE: "/nope" }, () => { throw new Error("x"); }) }).status().enabled, false);
 });
 
+test("payments sink: a failed Supabase write falls back to the local JSONL (backfill can upload it)", async (t) => {
+  const dir = mkdtempSync(`${tmpdir()}/pfb-`);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sb = supabaseSink({ url: "https://sb.example", key: "k", fetchImpl: async () => ({ ok: false, status: 503 }) });
+  const sink = paymentsSink({ supabase: sb, file: `${dir}/payments.jsonl` });
+  assert.equal(sink.id, "supabase");
+  const r = await sink.write({ signature: SIG, index: 0, fares: "1" });
+  assert.equal(r.fallback, "jsonl");
+  assert.equal(JSON.parse(readFileSync(`${dir}/payments.jsonl`, "utf8")).sig, SIG);
+});
+
 test("telegram: disabled without token file/chat; happy path posts sendMessage; token never in errors", async () => {
   assert.match(telegramChannel({}).status().reason, /^disabled: missing TELEGRAM_TOKEN_FILE/);
   assert.match(telegramChannel({ token: "123:abc" }).status().reason, /missing TELEGRAM_CHAT_ID/);

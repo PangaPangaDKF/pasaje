@@ -12,10 +12,13 @@ export function httpRelayer({ url = process.env.RELAYER_URL, fetchImpl = globalT
       }
       return pubkey;
     },
-    async relay(txBase64) {
+    /** clientIp: the rider's IP (from the API request) so the relayer limits/bans per rider, sent only with the token. */
+    async relay(txBase64, clientIp = null) {
       if (!url) throw Object.assign(new Error("disabled: missing RELAYER_URL"), { code: "RELAYER_DISABLED", status: 503 });
+      const headers = { "content-type": "application/json" };
+      if (clientIp && adminToken) { headers["x-relayer-token"] = adminToken; headers["x-pasaje-client"] = clientIp; }
       const r = await fetchImpl(`${url.replace(/\/$/, "")}/relay`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx: txBase64 }),
+        method: "POST", headers, body: JSON.stringify({ tx: txBase64 }),
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw Object.assign(new Error(body.message || `relayer ${r.status}`), { code: body.error || "RELAY_FAILED", status: r.status >= 500 ? 502 : r.status });

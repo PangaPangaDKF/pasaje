@@ -43,7 +43,7 @@ faucet :8794       one-time test kit per wallet (300/day)
 - Fares: `buy_pack`, `credit_pack` (rail operators credit plans paid off-chain, e.g. Pollar), `pay_fare`,
   `pay_fare_evm` (an EVM wallet signs, e.g. Coco), `sms_pay_fare` (offline, signed SMS).
 - Offline with an external wallet: `set_sms_delegate` / `revoke_sms_delegate` — the owner authorises a delegate key
-  with an on-chain cap (4 fares/day).
+  with a daily cap enforced on chain (the app sets 4 fares/day; the program allows at most 20).
 - Gasless: `init_gas_pool`, `fund_gas_pool`, `set_relayers`, `refill_relayer` (relayers refill from a pool with a
   daily lamport cap).
 - Price in bolívares: `set_rate` (oracle with a guard against jumps; `allow_rate_jump` needs the admin).

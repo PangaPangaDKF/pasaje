@@ -102,3 +102,13 @@ test("HTTP: GET /tarifas and /tarifas/cotizar (400 on bad input)", async () => {
     assert.equal((await fetch(`${base}/tarifas/cotizar?tipo=avion`)).status, 400);
   } finally { srv.close(); }
 });
+
+test("service: a failed scrape is remembered for 5 min (no 60 s Firecrawl run per visit), then retried", async () => {
+  let calls = 0, t = 1_000;
+  const svc = createFareService({ rate: { latest: async () => rates(926.3592) }, scrape: async () => { calls++; throw new Error("down"); }, nowMs: () => t });
+  await svc.tabla(); await svc.tabla();
+  assert.equal(calls, 1);
+  t += 5 * 60_000 + 1;
+  await svc.tabla();
+  assert.equal(calls, 2);
+});

@@ -215,7 +215,7 @@ export function createIntentService({ reader, relayer, nowS = () => Math.floor(D
 
   function sweep() { const t = nowS(); for (const [k, x] of evmIntents) if (x.expiry < t) evmIntents.delete(k); }
 
-  async function payEvm(body) {
+  async function payEvm(body, clientIp = null) {
     const { intent_id, signature } = body ?? {};
     const it = typeof intent_id === "string" ? evmIntents.get(intent_id) : null;
     if (!it) throw new ApiError("INTENT_NOT_FOUND", 404, "intent not found or already used");
@@ -240,16 +240,16 @@ export function createIntentService({ reader, relayer, nowS = () => Math.floor(D
     } catch (e) { if (e instanceof ContractError) throw new ApiError(e.code, 400, e.message); throw e; }
     const msg = new web3.TransactionMessage({ payerKey, recentBlockhash: await reader.latestBlockhash(), instructions: ixs }).compileToV0Message();
     const txb64 = Buffer.from(new web3.VersionedTransaction(msg).serialize()).toString("base64");
-    const out = await relayer.relay(txb64);
+    const out = await relayer.relay(txb64, clientIp);
     const rec = payRefs.get(it.reference.toBase58());
     if (rec) rec.signature = out.signature;
     reader.invalidate?.(fresh.passPda.toBase58());
     return { ok: true, ...summary(fresh), reference: it.reference.toBase58(), mensaje: pasajesText(fresh.pass.fares_remaining - BigInt(it.fares)), relayer: out };
   }
 
-  async function submitSolana(body) {
+  async function submitSolana(body, clientIp = null) {
     if (typeof body?.tx !== "string") throw new ApiError("BAD_BODY", 400, "tx (base64) required");
-    const out = await relayer.relay(body.tx); // the relayer re-validates the whole tx (allowlist, signer, limits)
+    const out = await relayer.relay(body.tx, clientIp); // the relayer re-validates the whole tx (allowlist, signer, limits)
     // record the signature under any reference we issued that appears in the tx (read-only keys)
     try {
       const tx = web3.VersionedTransaction.deserialize(Buffer.from(body.tx, "base64"));
