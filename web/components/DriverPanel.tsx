@@ -96,10 +96,15 @@ export function DriverPanel({ unitName }: { unitName: string }) {
   useEffect(() => {
     const base = `${NOTIFIER_BASE}/driver/${encodeURIComponent(unitName)}`;
     let first = true;
+    // Live = updates are arriving: the SSE hello OR a successful /today poll (the quick tunnel can hold SSE, L-076).
+    let lastOk = 0;
+    const stale = () => Date.now() - lastOk > 10_000;
     const loadToday = () => fetch(`${base}/today`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { fares?: unknown[] } | null) => {
         if (!d?.fares) return;
+        lastOk = Date.now();
+        setLive("live");
         const list = d.fares
           .map((f) => parseFarePayload(JSON.stringify(f)))
           .filter((p): p is NonNullable<typeof p> => p !== null)
@@ -122,12 +127,13 @@ export function DriverPanel({ unitName }: { unitName: string }) {
       })
       .catch(() => {
         /* the banner shows the notifier is down */
+        if (stale()) setLive("reconnecting");
       });
     void loadToday();
     const poll = setInterval(() => void loadToday(), 4000);
 
     const es = new EventSource(`${base}/stream`);
-    es.addEventListener("hello", () => setLive("live"));
+    es.addEventListener("hello", () => { lastOk = Date.now(); setLive("live"); });
     es.addEventListener("pasaje", (e) => {
       const p = parseFarePayload((e as MessageEvent).data);
       if (!p) return;
@@ -138,7 +144,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
         return next;
       });
     });
-    es.onerror = () => setLive("reconnecting");
+    es.onerror = () => { if (stale()) setLive("reconnecting"); };
     return () => { es.close(); clearInterval(poll); };
   }, [unitName, announce]);
 
