@@ -1,0 +1,11 @@
+{
+  "name": "pasaje-agente-x402",
+  "private": true,
+  "type": "module",
+  "description": "Pasaje's agent: pays the SMS provider per message in USDC over HTTP 402 (x402 v1, scheme exact, Solana). No npm dependencies: Solana wire format built by hand; accepts @solana/web3.js 1.98.4 Keypair/Connection objects.",
+  "engines": { "node": ">=20" },
+  "main": "src/agent.mjs",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

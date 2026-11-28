@@ -141,3 +141,26 @@ or addresses stored at enrollment (`accounts` field on the rider/unit). The cap 
 | **Gateway compromise** | It can only spend within each rider's daily allowance, and only via `sms_pay_fare` to registered units. Data at rest has no raw phones/PINs; OTP secrets are encrypted with a key outside the data dir. | Attacker with both the master key and the data could mint codes: keep keys in a KMS. |
 | **Enrolling someone else's pass** | `/enroll` is server-to-server (Bearer, called by the Pasaje API after the user's session); activation needs the **owner's on-chain signature** on `set_sms_delegate` and an `ACTIVAR` SMS from the phone. | A compromised Pasaje API token: rotate it. |
 | **Phone spoofing (forged sender ID)** | Inbound short-code SMS from local carriers carry the network-verified MSISDN; plus the one-time code. | International SMS routes can spoof senders; accept only the aggregator's local route. |
+
+## x402: the provider bills Pasaje per message in USDC (mock aggregator, `AGG_MOCK=1`)
+
+`POST /x402/settle/<messageId>` (src/x402.mjs) turns a billed SMS commission into an HTTP 402 bill that Pasaje's agent
+(`agente-x402/`) pays in USDC on Solana. The mock aggregator is its own facilitator: it verifies and submits the payment.
+
+- **No `X-PAYMENT`** → `402 { x402Version: 1, error, accepts: [{ scheme: "exact", network, maxAmountRequired, asset,
+  payTo, resource, description, mimeType, maxTimeoutSeconds, extra: { memo, decimals } }] }`. Amount = commission
+  (Bs cents) ÷ `AGG_BS_PER_USDC` (default 1000), in USDC base units, **rounded up**.
+- **With `X-PAYMENT`** → the transaction is checked strictly: every signature valid; only ComputeBudget (limit/price,
+  price ≤ 5 lamports/CU), **one** SPL `TransferChecked` of exactly the amount of `AGG_USDC_MINT` to `AGG_USDC_ATA`
+  signed by the transaction's signer, **one** Memo `x402:<messageId>` with no accounts; no other program, no lookup
+  tables. Any mismatch → 402 again with an `error` code. If it passes: submitted once (`sendTransaction` + wait for
+  `confirmed`), the ledger line gets `settled_tx` / `settled_usdc`, and the answer is `200` + `X-PAYMENT-RESPONSE`.
+- **Replays**: settled message → 409 `ALREADY_SETTLED`; same transaction twice → 409 `TX_REPLAY`; two at once →
+  409 `SETTLE_IN_PROGRESS`; unknown message → 404. If the chain rejects the transaction → 402 `SETTLE_FAILED` (pay
+  again with a new one). If confirmation times out → 502, and the message stays locked (`SETTLE_UNCERTAIN`) so Pasaje
+  is never asked to pay twice for a transaction that may still land (in memory: a restart clears the lock).
+- **Config**: `AGG_USDC_MINT`, `AGG_USDC_ATA`, `AGG_BS_PER_USDC`, `AGG_USDC_DECIMALS` (6), `AGG_X402_NETWORK`
+  (`solana-devnet` | `solana-localnet`, never mainnet), `AGG_SOLANA_RPC` or `RPC_URL` (a mainnet RPC is refused),
+  `AGG_PUBLIC_URL` (for `resource`). Not configured → 503.
+- A commission paid this way leaves the bolívar float (`paid_from: "x402_usdc"`). Supabase `provider_commissions` has
+  no `settled_*` columns yet, so settlements live in the JSONL ledger for now.
