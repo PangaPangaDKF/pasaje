@@ -68,9 +68,20 @@ SMS gateway: `PSJ <unidad> <k> <firma>` (parsed on the raw text: base58 is case-
 `POST /enroll-offline`, `POST /sms/billing` (signed callbacks, idempotent, JSONL + Supabase `provider_commissions`),
 `POST /aggregator/mo` (mock, `AGG_MOCK=1` only), `GET /billing` (commissions + Pasaje bolívar float).
 
+## Offline hardening (agy-offline review, 2026-11-28)
+
+Triage + fixes + tests: `OFFLINE_SECURITY.md`. Contract changes: `POST /offline/setup {owner, ts, proof}` where
+`proof` = base58 Ed25519 signature of `PASAJE offline-setup|<owner>|<ts>` (unix s, ±300 s) — or header
+`x-relayer-token` for internal callers; anonymous → 401. `GET /offline/slots/:owner` is read-only. Redeem is idempotent
+on (owner, k, rider signature), one in flight per slot, persisted before relaying; new `502 RELAY_UNCERTAIN` (retry is
+safe). Both JSON stores refuse to start when corrupt. Relayer: nonce txs must be the canonical offline fare (1 fare,
+fare_ref of the nonce, no reference account, sysvar read-only), unreferenced account keys refused, nonce account must
+be System-owned and initialized; setup single-flight per owner, addresses recorded before funding, `allSettled`.
+Demo re-run 2026-11-28: ALL PASS (step 4 now also checks that an anonymous setup gets 401).
+
 ## Tests (exit codes)
 
-`api` 41/41 · `relayer` 11/11 (incl. ~2 000-case fuzz) · `sms-gateway` 89/89 · `notifier` 10/10 · local demo exit 0.
+`api` 53/53 · `relayer` 18/18 (incl. ~2 000-case fuzz) · `sms-gateway` 89/89 · `notifier` 10/10 · local demo exit 0.
 Run: `cd <svc> && node --test tests/*.test.mjs`.
 
 ## Switch to devnet
@@ -91,5 +102,5 @@ Run: `cd <svc> && node --test tests/*.test.mjs`.
    needs one online refresh (`GET /offline/slots`).
 3. Coordinator and relayer stores are JSON files (single instance). Supabase write of provider commissions is coded
    but not exercised against a live project.
-4. Not done here: web pages (web lane), Telegram/Coco notifier channels live, cross-vendor review of the new relayer
-   nonce rule and offline coordinator.
+4. Not done here: web pages (web lane), Telegram/Coco notifier channels live. The cross-vendor review of the relayer
+   nonce rule and offline coordinator is done and fixed (`OFFLINE_SECURITY.md`).
