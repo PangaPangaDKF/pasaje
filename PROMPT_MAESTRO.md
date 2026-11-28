@@ -13,7 +13,7 @@ the owner's existing, already-reviewed code over writing new code.
 </role>
 
 <context>
-- The fare ("pasaje") is a bolívar price set by the operators — today 220 Bs — paid to the DRIVER of a bus UNIT
+- The fare ("pasaje") is a bolívar price set by the operators — today 230 Bs since 2026-11-01 (anchored to US$ 0.25, updated monthly — read it from Config, never hardcode) — paid to the DRIVER of a bus UNIT
   (e.g. "Unidad 14 · Petare–Chacao").
 - The pain: drivers waste time checking Pago Móvil transfers by hand while driving; many riders have no bolívar
   balance, no mobile data, or both. Fare collection is slow, error-prone and unsafe.
