@@ -5,6 +5,9 @@ import { createSoporteServer, apiGetPass, fileHandoff } from "../server.mjs";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+// generated per run: no token-shaped literal lives in the repo (secret-census, L-025)
+const TEST_ADMIN_TOKEN = `test-${randomUUID()}`;
 
 const OWNER = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const servers = [];
@@ -16,7 +19,7 @@ async function start(opts = {}) {
   const server = createSoporteServer({
     getPass: async (o) => ({ fares: o === OWNER ? "24" : "0", offline: 2 }),
     handoff: async (s) => handoffs.push(s),
-    adminToken: "test-admin-token-123",
+    adminToken: TEST_ADMIN_TOKEN,
     log: (l) => logs.push(l),
     ...opts,
   });
@@ -89,7 +92,7 @@ test("hand-off: summary is redacted, the person replies, the bot steps aside, th
   const q = await (await chat({ text: "como pago sin internet", session })).json();
   assert.equal(q.intent, "con_persona");
 
-  const auth = { Authorization: "Bearer test-admin-token-123", "Content-Type": "application/json" };
+  const auth = { Authorization: `Bearer ${TEST_ADMIN_TOKEN}`, "Content-Type": "application/json" };
   assert.equal((await fetch(`${base}/admin/handoffs`)).status, 401);
   const list = await (await fetch(`${base}/admin/handoffs`, { headers: auth })).json();
   assert.equal(list.handoffs.length, 1);
@@ -112,7 +115,7 @@ test("a secret sent while a person has the chat is still refused and not forward
   await chat({ text: "quiero hablar con una persona", session });
   const r = await (await chat({ text: "abandon ability able about above absent absorb abstract absurd abuse access accident", session })).json();
   assert.equal(r.intent, "secreto");
-  const list = await (await fetch(`${base}/admin/handoffs`, { headers: { Authorization: "Bearer test-admin-token-123" } })).json();
+  const list = await (await fetch(`${base}/admin/handoffs`, { headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` } })).json();
   assert.ok(!JSON.stringify(list).includes("abandon"));
 });
 
