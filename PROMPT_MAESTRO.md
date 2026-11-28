@@ -98,3 +98,13 @@ may be owned by EITHER a Solana pubkey (ed25519 signer) OR an EVM owner address 
 the instructions sysvar (replay-protected by a per-pass nonce + expiry); the relayer pays the fee. No derived Solana key
 is needed, and signature determinism does not matter. The owner-EOA ↔ Coco smart-account link is checked off-chain at
 registration (Coco `verifyWalletSignature` / ECDSA module `getOwner`).
+
+## PRIORITY 2026-11-27 (owner) — a WORKING MVP, not a complete app
+The demo path that MUST work end-to-end on devnet, in this order, before anything else:
+1. **Buy the fare plan** (pack: e.g. 5 USDC = 25 fares) → "te quedan 25 pasajes".
+2. **Spend it**: scan the driver's QR in the phone browser → 1 tap → paid (0 SOL, relayer pays) → "te quedan 24".
+3. **Driver verifies instantly**: the driver's phone shows "Pasaje recibido · Unidad 14 · hace 2 s" (no checking
+   Pago Móvil by hand).
+Front-end for the MVP = one web app (rider + driver pages) that opens in a phone browser. Native app (fork of
+pago-local/mobile) and the Coco mini-app reuse the same payment code AFTER the MVP works.
+SMS offline, coros de lucha, x402, liquidity = after the MVP. Then: video + pitch to sell it.
