@@ -114,6 +114,8 @@ SMS offline, coros de lucha, x402, liquidity = after the MVP. Then: video + pitc
   (not necessarily the BCV rate). Fare 230 Bs ⇒ 0.23 USDC per fare at 1,000 Bs/USDC.
 - Launch plan: **5 USDC = 25 fares** (= 200 Bs per fare, a 13 % discount vs 230 Bs). Plans are configurable
   (price_usdc, fares).
-- PENDING owner choice (recommended B): A) driver receives the plan value per fare (200 Bs); B) driver receives the full
-  fare (230 Bs) and the 30 Bs difference is paid from a promo/subsidy reserve or Pasaje's fee. The program must make the
-  chosen split explicit and auditable (never silently pay the driver less).
+- DECIDED by the owner: the driver receives the plan value per fare in stablecoin (option A). His gain is not the
+  bolívar amount: it is protection from inflation (stable value), instant verified payment, and no time lost checking
+  transfers. At scale, stablecoin rails + efficiency open the door to public/private financing.
+- MVP focus (owner): sell the WORKING idea and the use of Solana tech/tools; do not argue business-model math in the
+  MVP, pitch or video. Do not invent doubts about the idea; flag only real technical blockers.
