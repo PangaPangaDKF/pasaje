@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+// Pasaje demo flow — runs FOR REAL against the local validator + relayer + api + notifier + sms-gateway started by
+// scripts/local-demo.sh. Prints a PASS/FAIL table with timings and exits non-zero on any failure.
+// Steps: (1) buy plan 5 USDC -> 25 · (2) pay 1 fare by the unit QR URL, driver SSE latency, rider SOL 0 · (3) Coco-style
+// EVM payment (secp256k1 + pay_fare_evm) · (4) OFFLINE by SMS through the mock aggregator · (5) OFFLINE signed QR relayed
+// by the driver page · (6) SALDO by SMS. Extra guards: replayed SMS does not charge twice; forged QR refused.
+import { readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import path from "node:path";
+import { web3, creditPackIx, KIND } from "../api/src/program-contract.mjs";
+import { buildOfflineFare, signOffline, smsBody, qrPayload } from "../api/src/offline-builder.mjs";
+import { personalSign, evmAddressOf } from "../api/src/evm.mjs";
+
+const KEYS = process.env.PSJ_KEYS || "/mnt/wsl/trabajo/psj-keys";
+const DATA = process.env.PSJ_DATA || "/mnt/wsl/trabajo/psj-data";
+const API = process.env.API_URL || "http://127.0.0.1:8790";
+const NOTIFIER = process.env.NOTIFIER_URL || "http://127.0.0.1:8791";
+const SMS = process.env.SMS_URL || "http://127.0.0.1:8792";
+const RPC = process.env.RPC_URL || "http://127.0.0.1:8899";
+const APP_URL = process.env.APP_URL || "http://localhost:3000";
+const PHONE = "+584121234567";
+const local = JSON.parse(readFileSync(path.join(DATA, "local.json"), "utf8"));
+const key = (n) => web3.Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path.join(KEYS, `${n}.json`), "utf8"))));
+const rider = key("rider"), operator = key("operator");
+const owner = rider.publicKey.toBase58();
+const conn = new web3.Connection(RPC, "confirmed");
+const enrollBearer = `Bearer ${Buffer.from(process.env.PSJ_ENROLL_TOKEN || "", "utf8").toString("base64")}`;
+
+async function http(method, url, body, headers = {}) {
+  const r = await fetch(url, { method, headers: { "content-type": "application/json", ...headers }, body: body ? JSON.stringify(body) : undefined });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(`${method} ${url} -> ${r.status} ${out.error ?? ""} ${out.message ?? ""}`), { status: r.status, body: out });
+  return out;
+}
+const get = (u, h) => http("GET", u, null, h);
+const post = (u, b, h) => http("POST", u, b, h);
+const signTx = (b64) => { const tx = web3.VersionedTransaction.deserialize(Buffer.from(b64, "base64")); tx.sign([rider]); return Buffer.from(tx.serialize()).toString("base64"); };
+
+/** Driver page stand-in: one SSE connection to the notifier for unit 14, events buffered with arrival time. */
+function driverStream(unit) {
+  const ctl = new AbortController();
+  const events = [];
+  const waiters = [];
+  const ready = (async () => {
+    const r = await fetch(`${NOTIFIER}/driver/${encodeURIComponent(unit)}/stream`, { signal: ctl.signal });
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    let hello;
+    const helloP = new Promise((ok) => { hello = ok; });
+    (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf("\n\n")) >= 0) {
+            const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+            const ev = { at: performance.now() };
+            for (const line of frame.split("\n")) {
+              if (line.startsWith("event: ")) ev.event = line.slice(7);
+              else if (line.startsWith("data: ")) ev.data = JSON.parse(line.slice(6));
+            }
+            if (ev.event === "hello") hello();
+            if (ev.event === "pasaje") { events.push(ev); for (const w of [...waiters]) w(); }
+          }
+        }
+      } catch { /* aborted */ }
+    })();
+    await helloP;
+  })();
+  return {
+    ready,
+    /** waits for the next FarePaid for `pass` after index `from`. */
+    async next(pass, from, timeoutMs = 10_000) {
+      const t0 = Date.now();
+      for (;;) {
+        const ev = events.slice(from).find((e) => e.data.pass === pass);
+        if (ev) return ev;
+        if (Date.now() - t0 > timeoutMs) throw new Error("driver did not receive the FarePaid event in 10 s");
+        await new Promise((ok) => { waiters.push(ok); setTimeout(ok, 250); });
+        waiters.length = 0;
+      }
+    },
+    get count() { return events.length; },
+    close: () => ctl.abort(),
+  };
+}
+
+const results = [];
+async function step(name, fn) {
+  const t0 = performance.now();
+  try {
+    const detail = await fn();
+    results.push({ step: name, ok: true, ms: Math.round(performance.now() - t0), ...detail });
+  } catch (e) {
+    results.push({ step: name, ok: false, ms: Math.round(performance.now() - t0), error: e.message });
+  }
+}
+const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
+const solOf = (pk) => conn.getBalance(new web3.PublicKey(pk), "confirmed");
+const passOf = async (o) => get(`${API}/pass/${o}`);
+
+const driver = driverStream(local.unit);
+await driver.ready;
+const riderPass = (await passOf(owner)).pass;
+let unitCache = null;
+
+await step("1 buy plan 5 USDC -> 25 fares", async () => {
+  const plans = await get(`${API}/plans`);
+  expect(plans.plans[0].matches_plan, `on-chain price ${plans.plans[0].onchain_usdc} != plan 5 USDC`);
+  const it = await post(`${API}/buy/intent`, { owner, plan: "lanzamiento" });
+  const out = await post(`${API}/pay/submit`, { tx: signTx(it.tx) });
+  const p = await passOf(owner);
+  expect(p.mensaje === "te quedan 25 pasajes", `got "${p.mensaje}"`);
+  expect((await solOf(owner)) === 0, "rider SOL is not 0");
+  return { saw: p.mensaje, usdc: it.quote.usdc, rent_sponsored: it.rent_sponsored_lamports, sig: out.signature };
+});
+
+await step("2 pay 1 fare by the unit QR URL (0 SOL) + driver SSE", async () => {
+  const qrUrl = `${APP_URL}/pagar/${encodeURIComponent(local.unit)}`;
+  const unitName = decodeURIComponent(new URL(qrUrl).pathname.split("/").pop());
+  unitCache = await get(`${API}/units/${encodeURIComponent(unitName)}`);
+  const from = driver.count;
+  const it = await post(`${API}/pay/intent`, { unit: unitName, owner, fares: 1 });
+  const t0 = performance.now();
+  const out = await post(`${API}/pay/submit`, { tx: signTx(it.tx) });
+  const tConfirmed = performance.now();
+  const ev = await driver.next(riderPass, from);
+  const status = await get(`${API}/pay/status/${it.reference}`);
+  const p = await passOf(owner);
+  expect(p.mensaje === "te quedan 24 pasajes", `got "${p.mensaje}"`);
+  expect(status.paid && status.signature === out.signature, "Solana Pay reference did not find the tx");
+  expect((await solOf(owner)) === 0, "rider SOL is not 0");
+  return { saw: p.mensaje, sse_ms_from_submit: Math.round(ev.at - t0), sse_ms_after_confirm: Math.round(ev.at - tConfirmed), confirm_ms: Math.round(tConfirmed - t0),
+    driver_text: ev.data.text, rider_sol: 0, sig: out.signature };
+});
+
+await step("3 Coco-style EVM payment (secp256k1 + pay_fare_evm)", async () => {
+  const priv = randomBytes(32);
+  const evm = evmAddressOf(priv);
+  // Coco USDC deposit credited on Solana by the rail operator (credit_pack, receipt PDA = idempotency)
+  const railRef = randomBytes(32);
+  const ix = creditPackIx({ operator: operator.publicKey, mint: local.mint, kind: KIND.EVM, owner: evm, fares: 25, railRef });
+  const tx = new web3.Transaction().add(ix);
+  await web3.sendAndConfirmTransaction(conn, tx, [operator], { commitment: "confirmed" });
+  expect((await passOf(evm)).fares === "25", "EVM pass not credited");
+  const passPda = (await passOf(evm)).pass;
+  const from = driver.count;
+  const it = await post(`${API}/pay/intent`, { unit: local.unit, owner: evm, kind: 1, fares: 1 });
+  expect(it.message.startsWith("PASAJE v1|localnet|"), "message lacks the cluster tag");
+  const sig = `0x${personalSign(it.message, priv).toString("hex")}`;
+  const t0 = performance.now();
+  const out = await post(`${API}/pay/evm`, { intent_id: it.intent_id, signature: sig });
+  const ev = await driver.next(passPda, from);
+  const p = await passOf(evm);
+  expect(p.mensaje === "te quedan 24 pasajes", `Coco pass: got "${p.mensaje}"`);
+  return { saw: `Coco pass ${evm.slice(0, 8)}…: ${p.mensaje} (separate EVM-owned pass)`, sse_ms_from_submit: Math.round(ev.at - t0), sig: out.relayer.signature };
+});
+
+let setup = null;
+let lastSms = null;
+await step("4 OFFLINE: slots + offline signature + SMS via mock aggregator", async () => {
+  setup = await post(`${API}/offline/setup`, { owner, k: 5 });
+  expect(setup.slots.length === 5, `expected 5 slots, got ${setup.slots.length}`);
+  await post(`${SMS}/enroll-offline`, { phone_e164: PHONE, owner }, { authorization: enrollBearer });
+  // --- phone goes OFFLINE: builds + signs with stored data only ---
+  const s = setup.slots.find((x) => x.k === 0);
+  const { bytes } = buildOfflineFare({ programId: setup.program, relayer: setup.relayer, rider: owner, nonceAccount: s.address, nonceValue: s.value,
+    unitName: local.unit, driverToken: unitCache.driver_token, treasury: setup.treasury });
+  const text = smsBody({ unitName: local.unit, k: 0, signature: signOffline(bytes, rider.secretKey) });
+  expect(text.length <= 160, "SMS longer than 160");
+  lastSms = text;
+  // --- the SMS reaches the provider when there is signal ---
+  const from = driver.count;
+  const t0 = performance.now();
+  const mo = await post(`${SMS}/aggregator/mo`, { from: PHONE, text });
+  const ev = await driver.next(riderPass, from);
+  const p = await passOf(owner);
+  expect(p.mensaje === "te quedan 23 pasajes", `got "${p.mensaje}"`);
+  expect(mo.inbound.body.status === "paid", `gateway status ${mo.inbound.body.status}`);
+  expect(mo.billing.status === 200 && mo.billing.body.provider_commission_cents > 0, "provider commission not recorded");
+  expect((await solOf(owner)) === 0, "rider SOL is not 0");
+  return { saw: p.mensaje, sms_chars: text.length, reply: mo.reply, tariff_bs: (mo.tariff_cents / 100).toFixed(2), commission_bs: (mo.billing.body.provider_commission_cents / 100).toFixed(2),
+    sse_ms_from_sms: Math.round(ev.at - t0), sig: mo.inbound.body.signature };
+});
+
+await step("4b replayed SMS (new provider id) does not charge twice", async () => {
+  const mo = await post(`${SMS}/aggregator/mo`, { from: PHONE, text: lastSms });
+  const p = await passOf(owner);
+  expect(p.mensaje === "te quedan 23 pasajes", `charged again: "${p.mensaje}"`);
+  expect(/ya estaba registrado/.test(mo.reply ?? ""), `reply "${mo.reply}"`);
+  return { saw: p.mensaje, reply: mo.reply };
+});
+
+await step("5 OFFLINE: signed QR relayed by the driver's page", async () => {
+  const s = setup.slots.find((x) => x.k === 1);
+  const { bytes } = buildOfflineFare({ programId: setup.program, relayer: setup.relayer, rider: owner, nonceAccount: s.address, nonceValue: s.value,
+    unitName: local.unit, driverToken: unitCache.driver_token, treasury: setup.treasury });
+  const payload = qrPayload({ rider: owner, unitName: local.unit, k: 1, signature: signOffline(bytes, rider.secretKey) });
+  // a driver cannot forge a fare: a QR signed by another key is refused
+  const forged = qrPayload({ rider: owner, unitName: local.unit, k: 1, signature: signOffline(bytes, web3.Keypair.generate().secretKey) });
+  const bad = await post(`${API}/driver/relay-qr`, { payload: forged }).then(() => null, (e) => e.status);
+  expect(bad === 401, `forged QR not refused (${bad})`);
+  const from = driver.count;
+  const t0 = performance.now();
+  const out = await post(`${API}/driver/relay-qr`, { payload });
+  const ev = await driver.next(riderPass, from);
+  const p = await passOf(owner);
+  expect(p.mensaje === "te quedan 22 pasajes", `got "${p.mensaje}"`);
+  return { saw: p.mensaje, qr_chars: payload.length, forged_qr: "401 refused", sse_ms_from_scan: Math.round(ev.at - t0), sig: out.signature };
+});
+
+await step("6 SALDO by SMS (fares + offline slots)", async () => {
+  const mo = await post(`${SMS}/aggregator/mo`, { from: PHONE, text: "SALDO" });
+  expect(/^Te quedan 22 pasajes\. Pagos sin internet disponibles: 3\.$/.test(mo.reply ?? ""), `reply "${mo.reply}"`);
+  const billing = await get(`${SMS}/billing`, { authorization: enrollBearer });
+  return { saw: mo.reply, provider_messages: billing.records.length, pasaje_bs_float: (billing.pasaje_bs_float_cents / 100).toFixed(2) };
+});
+
+driver.close();
+const pad = (s, n) => String(s).padEnd(n).slice(0, n);
+console.log("\n=== Pasaje local demo ===");
+console.log(`${pad("step", 58)} ${pad("result", 6)} ${pad("ms", 6)} detail`);
+for (const r of results) {
+  const lat = r.sse_ms_from_submit ?? r.sse_ms_from_sms ?? r.sse_ms_from_scan;
+  console.log(`${pad(r.step, 58)} ${pad(r.ok ? "PASS" : "FAIL", 6)} ${pad(r.ms, 6)} ${r.ok ? `${r.saw ?? ""}${lat !== undefined ? ` | driver SSE ${lat} ms` : ""}` : r.error}`);
+}
+writeFileSync(path.join(DATA, "demo-results.json"), JSON.stringify({ at: new Date().toISOString(), results }, null, 2));
+const failed = results.filter((r) => !r.ok).length;
+console.log(failed ? `\n${failed} step(s) FAILED` : "\nALL PASS");
+process.exit(failed ? 1 : 0);

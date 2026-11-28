@@ -1,5 +1,5 @@
 // Production chain adapter: a JSON-RPC Connection.
-import { Connection, VersionedTransaction } from "@solana/web3.js"; // eslint-disable-line no-unused-vars
+import { Connection, PublicKey, VersionedTransaction } from "@solana/web3.js";
 
 export function rpcChain(url) {
   const c = new Connection(url, "confirmed");
@@ -12,9 +12,13 @@ export function rpcChain(url) {
     },
     send: async (bytes) => {
       // poll the status (works for recent-blockhash AND durable-nonce transactions)
-      const sig = await c.sendRawTransaction(bytes, { skipPreflight: true, maxRetries: 3 });
+      // re-broadcast the SAME signed bytes every 2 s until confirmed (a dropped first forward must not lose the fare;
+      // same signature = no double spend)
+      const sig = await c.sendRawTransaction(bytes, { skipPreflight: true });
       const deadline = Date.now() + 60_000;
+      let lastSend = Date.now();
       for (;;) {
+        if (Date.now() - lastSend > 2000) { lastSend = Date.now(); c.sendRawTransaction(bytes, { skipPreflight: true }).catch(() => {}); }
         const st = (await c.getSignatureStatuses([sig])).value[0];
         if (st?.err) {
           const e = new Error(`transaction failed on-chain: ${JSON.stringify(st.err)} (${sig})`);
@@ -26,9 +30,9 @@ export function rpcChain(url) {
         await new Promise((r) => setTimeout(r, 150));
       }
     },
-    getBalance: (pk) => c.getBalance(pk, "confirmed"),
+    getBalance: (pk) => c.getBalance(new PublicKey(pk), "confirmed"),
     getAccount: async (pk) => {
-      const a = await c.getAccountInfo(pk, "confirmed");
+      const a = await c.getAccountInfo(new PublicKey(pk), "confirmed");
       return a && { lamports: a.lamports, data: a.data };
     },
     rentExempt: (size) => c.getMinimumBalanceForRentExemption(size),

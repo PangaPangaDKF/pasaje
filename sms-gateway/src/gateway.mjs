@@ -44,6 +44,7 @@ const T = { // replies: GSM-7 only (no a/e/i/o/u accents, n-tilde is fine) so ea
   offUsed: 'Ese pago sin internet ya se uso. Conectate una vez para renovarlo. No se cobro de nuevo.',
   offNoSlot: 'Ese pago sin internet no esta activo. Activalo en la app con internet.',
   offNoFares: 'No te quedan pasajes. Recarga en la app.',
+  offDup: (label, left) => `Ese pago a ${label} ya estaba registrado. No se cobro de nuevo. Te quedan ${left}.`,
   saldoSimple: (left, slots) => `Te quedan ${left} pasajes. Pagos sin internet disponibles: ${slots}.`,
 };
 export const REPLIES = T;
@@ -187,6 +188,7 @@ export function createGateway({ store, executor, outbox, notifier, api = null, l
     try {
       const r = await api.redeem({ owner: link.owner, unit: p.unit, k: p.k, signature: p.signature });
       log('fare.paid.offline', { unit: r.unit, k: p.k, signature: r.signature, duplicate: !!r.duplicate });
+      if (r.duplicate) return { status: 'duplicate', reply: T.offDup(`Unidad ${p.unit}`, r.fares_left ?? '?'), signature: r.signature };
       return { status: 'paid', reply: T.offPaid(`Unidad ${p.unit}`, r.fares_left ?? '?', r.offline_slots ?? '?'), signature: r.signature, explorer: r.explorer };
     } catch (e) {
       log('fare.offline.failed', { error: e.code });
