@@ -30,7 +30,7 @@ Rider phone (Next.js on Vercel)                         Driver phone: /chofer/14
    ▼                                                          │
 relayer :8787 ── pays the network fee from an on-chain ──► Solana devnet ── FarePaid event ──► notifier :8791
                   gas pool (daily cap, simulated first)      Anchor program `pasaje`            (onLogs → SSE, Telegram,
-api :8790   plans, payment rails (Solana / Pollar / Coco),                                       payments sink)
+api :8790   plans, fare table by route type, payment rails (Solana / Pollar / Coco),                                       payments sink)
             quotes, offline (SMS) payment builder, live Bs/USD rate (Firecrawl) + alerts
 sms-gateway :8792  carrier simulator: "PSJ unidad 14 <k> <signature>" → sms_pay_fare; bills each SMS via x402
 agente-x402        autonomous agent that pays the SMS provider per message in USDC (HTTP 402), within a budget
@@ -68,9 +68,9 @@ faucet :8794       one-time test kit per wallet (300/day)
 | **Best App Overall** | The full flow above, on devnet | [`anchor/programs/pasaje/src/lib.rs`](anchor/programs/pasaje/src/lib.rs) |
 | **Pollar** | "Sign in with email or Google" → Pollar wallet → pay the operator → `/rails/pollar/confirm` verifies it → `credit_pack` on chain to the rider's key. Backend proven on devnet (idempotent). | [`api/src/rails/pollar.mjs`](api/src/rails/pollar.mjs) |
 | **Agentic** | An agent pays the SMS provider per message in USDC over **x402** (HTTP 402 → signed SPL `TransferChecked` + memo → `X-PAYMENT`). It refuses wrong mint, wrong memo or over-budget requests and settles each commission once. | [`agente-x402/src/agent.mjs`](agente-x402/src/agent.mjs), [`sms-gateway/src/billing.mjs`](sms-gateway/src/billing.mjs) |
-| **Firecrawl** | Live official (BCV) and market Bs/USD rate read with Firecrawl Local, guarded (out-of-range values keep the last good one), shown on the rider home with an opt-in "tell me if the dollar changes" alert. | [`api/src/rate-feed.mjs`](api/src/rate-feed.mjs) |
+| **Firecrawl** | **1)** Live official (BCV) and market Bs/USD rate read with Firecrawl Local, guarded (a jump or out-of-range value keeps the last good one), shown on the rider home with an opt-in "tell me if the dollar changes" alert. **2) Fare API by route type:** fares are indexed in US$ (urban US$ 0.25; suburban in 10-km bands from US$ 0.35 to 1.25, official union table of 1-Sep-2026) and converted with the live BCV rate; Firecrawl also scrapes the month's published urban fare from the press and cross-checks it (Nov: published Bs 230 vs computed Bs 231.59, 0.69 %). Surcharges (+20 % Sundays/holidays, urban night), student 50 %, exemptions. Interstate routes return "no verified official table" instead of an invented price. `GET /psj/api/tarifas`, `GET /psj/api/tarifas/cotizar?tipo=suburbano&km=45&domingo=1&estudiante=1` | [`api/src/fare-table.mjs`](api/src/fare-table.mjs), [`api/src/rate-feed.mjs`](api/src/rate-feed.mjs) |
 | **Seeker Mobile** | Expo app for Solana Mobile: Mobile Wallet Adapter, `.skr` domain and Seeker Genesis Token detection. | [`mobile/`](mobile/) |
-| **Supabase** | Schema + RLS migration (only `units` and `rate_history` are public); notifier payments sink (upsert, idempotent on `(sig, ix)`) when server keys are set, local JSONL otherwise. | [`supabase/migrations/20261128000000_pasaje_init.sql`](supabase/migrations/20261128000000_pasaje_init.sql), [`notifier/src/channels/payments-sink.mjs`](notifier/src/channels/payments-sink.mjs) |
+| **Supabase** | Every confirmed fare is written live to Supabase Postgres by the notifier (upsert, idempotent on `(sig, ix)`), proven end to end: a payment on the public page adds a `payments` row. RLS on all 9 tables: the public key reads zero payments; only `units` and `rate_history` are public. One-shot backfill script for earlier payments. | [`notifier/src/channels/payments-sink.mjs`](notifier/src/channels/payments-sink.mjs), [`supabase/migrations/20261128000000_pasaje_init.sql`](supabase/migrations/20261128000000_pasaje_init.sql), [`scripts/supabase-backfill.mjs`](scripts/supabase-backfill.mjs) |
 
 ## Run it locally
 

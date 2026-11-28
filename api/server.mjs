@@ -20,6 +20,7 @@ import { createOffline } from "./src/offline.mjs";
 import { parseQrPayload } from "./src/offline-builder.mjs";
 import { createRateService, defaultSources } from "./src/rate-feed.mjs";
 import { createAlertBook } from "./src/rate-alerts.mjs";
+import { createFareService, parseCotizarQuery } from "./src/fare-table.mjs";
 
 export const MAX_BODY = 8192;
 const log = logger("pasaje-api");
@@ -36,7 +37,7 @@ async function readRaw(req) {
 }
 const parseJson = (raw) => { try { return JSON.parse(raw.toString("utf8") || "{}"); } catch { throw new ApiError("BAD_JSON", 400, "body is not JSON"); } };
 
-export function makeServer({ intents, rails, relayer, operator, offline, rate, alerts }) {
+export function makeServer({ intents, rails, relayer, operator, offline, rate, alerts, fares }) {
   const send = (res, status, body) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*",
       "access-control-allow-headers": `content-type, ${SIGNATURE_HEADER}`, "access-control-allow-methods": "GET, POST, OPTIONS" });
@@ -47,6 +48,9 @@ export function makeServer({ intents, rails, relayer, operator, offline, rate, a
     ["GET", /^\/plans$/, async () => intents.plansInfo()],
     // live Bs/USD (oficial BCV + mercado) and rate alerts: informational, never used for on-chain pricing
     ["GET", /^\/rate$/, async () => rate.latest()],
+    // fare table by route type (urbano / suburbano por tramos de 10 km / interurbano), US$ indexed x live BCV (Firecrawl)
+    ["GET", /^\/tarifas$/, async () => fares.tabla()],
+    ["GET", /^\/tarifas\/cotizar$/, async (_m, _raw, req) => fares.cotizar(parseCotizarQuery(new URL(req.url, "http://x").search))],
     ["POST", /^\/rate\/alerts$/, async (_m, raw) => { const b = parseJson(raw); return alerts.subscribe({ owner: b.owner, pct: b.pct ?? 2, fuente: b.fuente ?? "mercado" }, await rate.latest()); }],
     ["GET", /^\/rate\/alerts\/([^/]+)$/, async (m) => { const s = alerts.get(decodeURIComponent(m[1])); if (!s) throw new ApiError("NO_ALERT", 404, "sin alerta de tasa"); return s; }],
     ["POST", /^\/rate\/alerts\/([^/]+)\/off$/, async (m) => ({ off: alerts.unsubscribe(decodeURIComponent(m[1])) })],
@@ -115,7 +119,7 @@ export function makeServer({ intents, rails, relayer, operator, offline, rate, a
   });
 }
 
-export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = null, live = process.env.PASAJE_LIVE === "1", send = null, dataDir = process.env.PASAJE_DATA_DIR || DEFAULT_DATA_DIR, nowS, verifyTx = null, rateSources = undefined }) {
+export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = null, live = process.env.PASAJE_LIVE === "1", send = null, dataDir = process.env.PASAJE_DATA_DIR || DEFAULT_DATA_DIR, nowS, verifyTx = null, rateSources = undefined, fareScrape = undefined }) {
   const operator = createOperator({ keypair: operatorKeypair, reader, send, live, ledger: creditLedger(dataDir ? path.join(dataDir, "rail-credits.jsonl") : null) });
   const offline = createOffline({ reader, relayer, file: dataDir ? path.join(dataDir, "offline-slots.json") : null });
   const intents = createIntentService({ reader, relayer, offline, ...(nowS ? { nowS } : {}) });
@@ -128,7 +132,8 @@ export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = n
   ]);
   const alerts = createAlertBook({ file: dataDir ? path.join(dataDir, "rate-alerts.json") : null });
   const rate = createRateService({ sources: rateSources ?? defaultSources(), onUpdate: (r) => { const f = alerts.evaluate(r); if (f.length) log.info("rate alerts fired", f.length); } });
-  return { intents, rails, relayer, operator, offline, rate, alerts };
+  const fares = createFareService({ rate, ...(fareScrape ? { scrape: fareScrape } : {}) });
+  return { intents, rails, relayer, operator, offline, rate, alerts, fares };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
