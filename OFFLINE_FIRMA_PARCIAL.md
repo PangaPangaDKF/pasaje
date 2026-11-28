@@ -44,3 +44,27 @@ pay a fare the rider did not sign. The delegate/PIN path (sms-gateway) stays as 
 - A real deployment needs an SMS aggregator/short code in Venezuela; the SMS cost is paid from the rider's saldo.
 - Double spend is impossible on-chain (each nonce works once; fares_remaining is checked), but the driver only gets
   the on-chain confirmation once the SMS reaches the backend.
+
+## Messaging provider that charges a commission in phone saldo (owner 2026-11-27)
+The rider uses ONLY phone signal (no data). A messaging provider (SMS aggregator with a **premium short code**,
+a.k.a. MO-billed premium SMS / carrier billing) charges each incoming message to the rider's prepaid saldo at a
+tariff and shares the revenue; Pasaje's gateway receives the message by webhook.
+
+| SMS command (to the short code) | What Pasaje does | Charged to saldo |
+|---|---|---|
+| `SALDO` | replies "Te quedan N pasajes · pagos offline disponibles: K" to the enrolled number only | provider tariff (commission) |
+| `PSJ <unidad> <k> <firma>` | partial-signing fare: rebuild message → verify rider signature → co-sign as fee payer → submit → notify driver → reply | provider tariff (commission) |
+| `AYUDA` | short help | free or tariff (provider config) |
+
+- **Billing is the provider's job:** the aggregator bills the MO message to saldo and sends Pasaje a SIGNED billing
+  callback (message id, tariff, status). Pasaje records `provider_commission` per message (ledger/Supabase) and never
+  handles the saldo itself. The rider is told the cost before the first use ("cada mensaje cuesta X Bs de saldo").
+- **Identity:** the sender's phone number (as reported by the carrier) must be enrolled; `PSJ` is additionally
+  authorised by the rider's own Ed25519 signature (non-custodial). `SALDO` reveals only a count, answered only to the
+  enrolled number (optional PIN in config).
+- **Idempotency:** the provider message id + the durable nonce make retries/duplicates harmless (one fare per nonce).
+- **Hackathon scope:** a MOCK aggregator in sms-gateway applies a configurable tariff, emits the signed billing
+  callback and the delivery receipt, so the demo shows: SMS sent → saldo commission recorded → fare paid on Solana →
+  driver notified → reply SMS. Real deployment: contract with an aggregator holding premium short codes on Movistar,
+  Digitel and Movilnet (8-12 weeks; CONATEL/carrier rules), revenue share per contract. USSD menus are an alternative
+  channel with the same backend.

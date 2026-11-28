@@ -125,3 +125,5 @@ Product point 6 becomes: the rider's phone signs the fare OFFLINE (Solana partia
 online; fee payer = relayer fixed before signing), sends `PSJ <unidad> <k> <firma>` in ONE SMS paid from saldo; the
 backend rebuilds the identical message, verifies the rider's signature, co-signs as fee payer and submits. The
 delegate/PIN SMS path remains only as fallback.
+- Messaging provider (premium short code) charges a commission in phone saldo for `SALDO` (fares left) and `PSJ`
+  (offline fare) — Pasaje records the provider's signed billing callback; mock aggregator for the hackathon.
