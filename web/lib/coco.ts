@@ -49,3 +49,27 @@ export function usdcExact(units: string | bigint): string {
   const u = BigInt(units);
   return `${u / 1_000_000n}.${(u % 1_000_000n).toString().padStart(6, "0")}`;
 }
+
+// ---- Link (C1): Coco signs with the smart account's OWNER EOA, not with getAddress(). The pass belongs to the EOA. ----
+
+/** Same text the API builds (api/src/coco-link.mjs linkMessage). The wallet signs exactly this. */
+export function cocoLinkMessage(p: { cluster: string; smartAccount: string; nonce: string; expiry: number }): string {
+  return `PASAJE v1 link|${p.cluster}|${p.smartAccount.toLowerCase()}|${p.nonce}|${p.expiry}`;
+}
+
+/** The API's message must be exactly the link format for THIS smart account before we ask Coco to sign it. */
+export function isExpectedLinkMessage(message: string, smartAccount: string): boolean {
+  const m = /^PASAJE v1 link\|([a-z]+)\|(0x[0-9a-f]{40})\|([0-9a-f]{32})\|(\d{1,12})$/.exec(message);
+  return !!m && m[2] === smartAccount.toLowerCase();
+}
+
+/** sessionStorage key for the linked EOA of a smart account (one link per session). */
+export const cocoLinkKey = (smartAccount: string) => `pasaje:coco-link:${smartAccount.toLowerCase()}`;
+
+/** The free devnet test plan (C2) is offered only when the real Coco buy is off and the API enabled the demo. */
+export function cocoDemoOffer(rail: { enabled: boolean; network?: string; demo?: { enabled: boolean; fares?: number; cluster?: string } } | undefined): { show: boolean; fares: number } {
+  const real = cocoBuyStatus(rail).ok;
+  const d = rail?.demo;
+  if (real || !d?.enabled) return { show: false, fares: 0 };
+  return { show: true, fares: Number.isInteger(d.fares) && (d.fares as number) > 0 ? (d.fares as number) : 0 };
+}

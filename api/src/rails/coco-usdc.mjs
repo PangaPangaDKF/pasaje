@@ -27,7 +27,7 @@ export function evmJsonRpc(url, fetchImpl = globalThis.fetch) {
 }
 
 export function cocoUsdcRail({ reader, operator, depositAddress = process.env.COCO_DEPOSIT_ADDRESS, network = process.env.COCO_NETWORK || "base-sepolia",
-  rpc = null, confirmations = 3, lookbackBlocks = 2000, nowS } = {}) {
+  rpc = null, confirmations = 3, lookbackBlocks = 2000, nowS, demo = null } = {}) {
   const net = NETWORKS[network];
   const book = orderBook({ nowS });
   const call = rpc ?? (net ? evmJsonRpc(process.env.COCO_EVM_RPC || net.rpcUrl) : null);
@@ -38,6 +38,10 @@ export function cocoUsdcRail({ reader, operator, depositAddress = process.env.CO
   const rail = {
     id: "coco-usdc", label: "Coco Wallet USDC (Base/Polygon → Solana)",
     status() {
+      const st = rail._status();
+      return demo ? { ...st, demo: demo.status() } : st;
+    },
+    _status() {
       if (!validAddr) return disabled("missing COCO_DEPOSIT_ADDRESS (0x… deposit address)");
       if (!net) return disabled(`unknown COCO_NETWORK ${network}`);
       const op = operator.status();

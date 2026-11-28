@@ -98,6 +98,7 @@ stack_services() {
   RELAYER_URL=http://127.0.0.1:8787 RELAYER_ADMIN_TOKEN="$ADMIN_TOKEN" API_CACHE_MS="$([ "$CLUSTER" = devnet ] && echo 3000 || echo 0)" PASAJE_DATA_DIR="$PSJ_DATA/api" \
     PASAJE_OPERATOR_KEYPAIR="$PSJ_KEYS/operator.json" PASAJE_SMS_NUMBER="${PASAJE_SMS_NUMBER:-2525}" PASAJE_SMS_COST_BS="${PASAJE_SMS_COST_BS:-25,00}" PORT=8790 \
     PASAJE_LIVE="$([ "$CLUSTER" = devnet ] && echo 1 || echo "${PASAJE_LIVE:-}")" \
+    COCO_DEMO_CREDIT="$([ "$CLUSTER" = devnet ] && echo 1 || echo "")" \
     POLLAR_PUBLISHABLE_KEY="$(pollar_pub)" POLLAR_CHECKOUT_URL="${POLLAR_CHECKOUT_URL:-https://pasaje-sigma.vercel.app/?comprar=1}" \
     start api "$LOGS/api.log" node "$ROOT/api/server.mjs"
   # Supabase payments sink only on devnet and only when the owner's server key file exists (we pass the PATH; the
