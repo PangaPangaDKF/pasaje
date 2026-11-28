@@ -14,6 +14,109 @@ export type Pasaje = {
   },
   "instructions": [
     {
+      "name": "acceptAdmin",
+      "docs": [
+        "The proposed admin accepts and becomes the admin."
+      ],
+      "discriminator": [
+        112,
+        42,
+        45,
+        90,
+        116,
+        181,
+        13,
+        170
+      ],
+      "accounts": [
+        {
+          "name": "newAdmin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "allowRateJump",
+      "docs": [
+        "Admin arms a one-shot override: the next set_rate may move more than 25 %."
+      ],
+      "discriminator": [
+        159,
+        161,
+        60,
+        118,
+        95,
+        173,
+        133,
+        21
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "rateFeed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "buyPack",
       "docs": [
         "Any Solana signer buys `fares` for a pass (its own or a gift). Price per fare is fixed",
@@ -215,6 +318,35 @@ export type Pasaje = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "receipt",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  105,
+                  108,
+                  95,
+                  114,
+                  101,
+                  102
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "operator"
+              },
+              {
+                "kind": "arg",
+                "path": "railRef"
+              }
+            ]
+          }
         }
       ],
       "args": [
@@ -376,7 +508,10 @@ export type Pasaje = {
           }
         },
         {
-          "name": "treasury"
+          "name": "treasury",
+          "docs": [
+            "Never the vault nor any token account the Config PDA controls (fees would be trapped)."
+          ]
         },
         {
           "name": "tokenProgram",
@@ -385,6 +520,16 @@ export type Pasaje = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "program",
+          "docs": [
+            "Only the program's upgrade authority may initialise (no front-running after deploy)."
+          ],
+          "address": "27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn"
+        },
+        {
+          "name": "programData"
         }
       ],
       "args": [
@@ -403,6 +548,10 @@ export type Pasaje = {
         {
           "name": "maxRateAgeS",
           "type": "i64"
+        },
+        {
+          "name": "cluster",
+          "type": "string"
         }
       ]
     },
@@ -616,7 +765,7 @@ export type Pasaje = {
       "docs": [
         "Kind-1 (EVM) pass: needs a Secp256k1 precompile instruction RIGHT BEFORE this one that",
         "verified a personal_sign by the pass EVM address over",
-        "\"PASAJE v1|<program>|<pass>|<unit>|<fares>|<nonce>|<expiry>\". Anyone may submit."
+        "\"PASAJE v1|<cluster>|<program>|<pass>|<unit>|<fares>|<nonce>|<expiry>\". Anyone may submit."
       ],
       "discriminator": [
         208,
@@ -753,6 +902,83 @@ export type Pasaje = {
       ]
     },
     {
+      "name": "reassignUnit",
+      "docs": [
+        "Admin reassigns a unit (squatted, sold, driver changed): new driver + payout, active flag."
+      ],
+      "discriminator": [
+        200,
+        62,
+        175,
+        82,
+        73,
+        60,
+        220,
+        61
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "unit.name_hash",
+                "account": "unit"
+              }
+            ]
+          }
+        },
+        {
+          "name": "newDriver"
+        },
+        {
+          "name": "driverToken"
+        }
+      ],
+      "args": [
+        {
+          "name": "active",
+          "type": "bool"
+        }
+      ]
+    },
+    {
       "name": "refillRelayer",
       "docs": [
         "A whitelisted relayer (the fee payer wallet; a PDA cannot pay fees) tops itself up."
@@ -805,8 +1031,9 @@ export type Pasaje = {
     {
       "name": "registerUnit",
       "docs": [
-        "A driver registers a bus unit. PDA = [\"unit\", sha256(normalized name)]; the client passes",
-        "that hash and the program recomputes it (trim, collapse spaces, ASCII lowercase)."
+        "A driver registers a bus unit, co-signed by the admin or an allowlisted unit registrar",
+        "(anti-squatting). PDA = [\"unit\", sha256(normalized name)]; the client passes that hash and",
+        "the program recomputes it (strict ASCII charset, trim, collapse spaces, lowercase)."
       ],
       "discriminator": [
         230,
@@ -869,6 +1096,13 @@ export type Pasaje = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "approver",
+          "docs": [
+            "The admin or an allowlisted unit registrar co-signs (checked in the handler)."
+          ],
+          "signer": true
         }
       ],
       "args": [
@@ -994,7 +1228,9 @@ export type Pasaje = {
     {
       "name": "setRate",
       "docs": [
-        "Rate authority publishes the BCV rate: bolivares per 1 USD, scaled by 10^4."
+        "Rate authority publishes the BCV rate: bolivares per 1 USD, scaled by 10^4.",
+        "After the first rate: at least MIN_RATE_INTERVAL_S between updates, and a change of at most",
+        "+-25 % unless the admin armed a one-shot override (`allow_rate_jump`)."
       ],
       "discriminator": [
         99,
@@ -1063,6 +1299,56 @@ export type Pasaje = {
               32
             ]
           }
+        }
+      ]
+    },
+    {
+      "name": "setRateAuthority",
+      "docs": [
+        "Admin rotates the rate authority (lost or compromised oracle key)."
+      ],
+      "discriminator": [
+        167,
+        216,
+        211,
+        145,
+        187,
+        0,
+        248,
+        108
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "rateAuthority",
+          "type": "pubkey"
         }
       ]
     },
@@ -1200,7 +1486,7 @@ export type Pasaje = {
       "name": "setSmsDelegateEvm",
       "docs": [
         "Kind-1 owner sets the delegate with a personal_sign over",
-        "\"PASAJE v1|<program>|<pass>|SMS|<delegate>|<max_fares_per_day>|<nonce>|<expiry>\".",
+        "\"PASAJE v1|<cluster>|<program>|<pass>|SMS|<delegate>|<max_fares_per_day>|<nonce>|<expiry>\".",
         "Delegate = the all-zero key revokes (max must then be 0)."
       ],
       "discriminator": [
@@ -1246,6 +1532,27 @@ export type Pasaje = {
         {
           "name": "instructions",
           "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "Read for the cluster tag of the signed message."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
         }
       ],
       "args": [
@@ -1314,6 +1621,58 @@ export type Pasaje = {
         {
           "name": "active",
           "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "setUnitRegistrars",
+      "docs": [
+        "Admin replaces the unit registrars allowlist (bus cooperatives that approve units)."
+      ],
+      "discriminator": [
+        226,
+        214,
+        145,
+        13,
+        75,
+        56,
+        83,
+        33
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "registrars",
+          "type": {
+            "vec": "pubkey"
+          }
         }
       ]
     },
@@ -1451,6 +1810,56 @@ export type Pasaje = {
       ]
     },
     {
+      "name": "transferAdmin",
+      "docs": [
+        "Admin proposes a new admin (two-step: the new admin must accept). Default key cancels."
+      ],
+      "discriminator": [
+        42,
+        242,
+        66,
+        106,
+        228,
+        10,
+        111,
+        156
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "newAdmin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
       "name": "updateConfig",
       "docs": [
         "Admin updates the fare (Bs cents), the fee, the max rate age and the treasury account."
@@ -1493,7 +1902,10 @@ export type Pasaje = {
           }
         },
         {
-          "name": "treasury"
+          "name": "treasury",
+          "docs": [
+            "The vault's authority is the Config PDA, so this also excludes treasury == vault."
+          ]
         }
       ],
       "args": [
@@ -1622,6 +2034,19 @@ export type Pasaje = {
       ]
     },
     {
+      "name": "railReceipt",
+      "discriminator": [
+        78,
+        174,
+        27,
+        83,
+        224,
+        69,
+        126,
+        35
+      ]
+    },
+    {
       "name": "rateFeed",
       "discriminator": [
         192,
@@ -1649,6 +2074,32 @@ export type Pasaje = {
     }
   ],
   "events": [
+    {
+      "name": "adminChanged",
+      "discriminator": [
+        232,
+        34,
+        31,
+        226,
+        62,
+        18,
+        19,
+        114
+      ]
+    },
+    {
+      "name": "adminProposed",
+      "discriminator": [
+        129,
+        249,
+        226,
+        227,
+        199,
+        82,
+        110,
+        243
+      ]
+    },
     {
       "name": "configUpdated",
       "discriminator": [
@@ -1741,6 +2192,32 @@ export type Pasaje = {
       ]
     },
     {
+      "name": "rateAuthoritySet",
+      "discriminator": [
+        7,
+        36,
+        156,
+        211,
+        255,
+        220,
+        221,
+        156
+      ]
+    },
+    {
+      "name": "rateJumpAllowed",
+      "discriminator": [
+        203,
+        61,
+        85,
+        238,
+        198,
+        37,
+        133,
+        250
+      ]
+    },
+    {
       "name": "rateUpdated",
       "discriminator": [
         215,
@@ -1819,6 +2296,19 @@ export type Pasaje = {
       ]
     },
     {
+      "name": "unitReassigned",
+      "discriminator": [
+        163,
+        103,
+        20,
+        7,
+        180,
+        37,
+        92,
+        247
+      ]
+    },
+    {
       "name": "unitRegistered",
       "discriminator": [
         244,
@@ -1829,6 +2319,19 @@ export type Pasaje = {
         169,
         15,
         109
+      ]
+    },
+    {
+      "name": "unitRegistrarsSet",
+      "discriminator": [
+        41,
+        24,
+        3,
+        89,
+        72,
+        65,
+        205,
+        252
       ]
     }
   ],
@@ -1962,9 +2465,78 @@ export type Pasaje = {
       "code": 6025,
       "name": "poolEmpty",
       "msg": "Gas pool has not enough lamports"
+    },
+    {
+      "code": 6026,
+      "name": "notUnitRegistrar",
+      "msg": "Approver is not the admin or an allowlisted unit registrar"
+    },
+    {
+      "code": 6027,
+      "name": "rateTooSoon",
+      "msg": "Rate updated too recently"
+    },
+    {
+      "code": 6028,
+      "name": "rateJumpTooLarge",
+      "msg": "Rate change above 25 % without an admin override"
+    },
+    {
+      "code": 6029,
+      "name": "invalidTreasury",
+      "msg": "Treasury cannot be the vault or a Config-owned token account"
+    },
+    {
+      "code": 6030,
+      "name": "notPendingAdmin",
+      "msg": "Signer is not the pending admin"
+    },
+    {
+      "code": 6031,
+      "name": "cpiNotAllowed",
+      "msg": "EVM-authorised instructions must be top-level (no CPI)"
+    },
+    {
+      "code": 6032,
+      "name": "duplicateFareRef",
+      "msg": "This SMS fare_ref was already paid"
+    },
+    {
+      "code": 6033,
+      "name": "invalidCluster",
+      "msg": "Cluster tag must be 1-16 chars of [a-z0-9-]"
+    },
+    {
+      "code": 6034,
+      "name": "notUpgradeAuthority",
+      "msg": "Signer is not the program upgrade authority"
     }
   ],
   "types": [
+    {
+      "name": "adminChanged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "adminProposed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pendingAdmin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
     {
       "name": "config",
       "type": {
@@ -2043,6 +2615,29 @@ export type Pasaje = {
           {
             "name": "vaultBump",
             "type": "u8"
+          },
+          {
+            "name": "unitRegistrars",
+            "docs": [
+              "Allowlisted unit registrars (cooperatives) that may co-sign register_unit."
+            ],
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "pendingAdmin",
+            "docs": [
+              "Proposed admin (two-step transfer); default = none."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "cluster",
+            "docs": [
+              "Cluster tag bound into every EVM-signed message (cross-cluster replay protection)."
+            ],
+            "type": "string"
           }
         ]
       }
@@ -2191,6 +2786,27 @@ export type Pasaje = {
           },
           {
             "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "smsRecentRefs",
+            "docs": [
+              "Last SMS fare_refs (retry de-duplication) and the next slot to overwrite."
+            ],
+            "type": {
+              "array": [
+                {
+                  "array": [
+                    "u8",
+                    16
+                  ]
+                },
+                4
+              ]
+            }
+          },
+          {
+            "name": "smsRefCursor",
             "type": "u8"
           }
         ]
@@ -2376,6 +2992,33 @@ export type Pasaje = {
       }
     },
     {
+      "name": "railReceipt",
+      "docs": [
+        "Idempotency receipt of one rail deposit: [\"rail_ref\", operator, rail_ref]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rateAuthoritySet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "rateAuthority",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
       "name": "rateFeed",
       "type": {
         "kind": "struct",
@@ -2406,6 +3049,25 @@ export type Pasaje = {
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "jumpAllowed",
+            "docs": [
+              "One-shot admin override: the next set_rate may move more than MAX_RATE_JUMP_BPS."
+            ],
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rateJumpAllowed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
           }
         ]
       }
@@ -2563,6 +3225,30 @@ export type Pasaje = {
       }
     },
     {
+      "name": "unitReassigned",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "unit",
+            "type": "pubkey"
+          },
+          {
+            "name": "driver",
+            "type": "pubkey"
+          },
+          {
+            "name": "driverToken",
+            "type": "pubkey"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
       "name": "unitRegistered",
       "type": {
         "kind": "struct",
@@ -2586,6 +3272,24 @@ export type Pasaje = {
           {
             "name": "route",
             "type": "string"
+          },
+          {
+            "name": "approver",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unitRegistrarsSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "registrars",
+            "type": {
+              "vec": "pubkey"
+            }
           }
         ]
       }
