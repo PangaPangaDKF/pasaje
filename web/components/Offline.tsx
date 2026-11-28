@@ -106,7 +106,7 @@ export function OfflinePay({ unitName, kit, available, signingKey, onConsume, on
       const { signature } = signOffline(kit, slot, unit, signingKey);
       return { s: "signed", slot, body: smsBody(unit.name, slot.k, signature, mode), qr: qrPayload(kit.owner, unit.name, slot.k, signature, mode) };
     } catch (e) {
-      return { s: "error", msg: e instanceof Error ? e.message : String(e) };
+      return { s: "error", msg: "No se pudo preparar este pago sin internet. Conéctate una vez y renueva tus pagos." };
     }
     // Sign ONCE per sheet: one tap = one signature.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -23,7 +23,7 @@ test("API error JSON -> code + Spanish message + extra fields", async () => {
 });
 
 test("unknown code keeps the server message; non-JSON 502 still fails", async () => {
-  await assert.rejects(pasajeApi("http://x", json(400, { error: "WEIRD", message: "algo" })).unit("x"), (e: unknown) => messageFor(e) === "Error: algo");
+  await assert.rejects(pasajeApi("http://x", json(400, { error: "WEIRD", message: "algo" })).unit("x"), (e: unknown) => messageFor(e) === "No se pudo completar el pago. No se te cobró nada. Intenta de nuevo.");
   const api = pasajeApi("http://x", async () => new Response("<html>bad gateway</html>", { status: 502 }));
   await assert.rejects(api.health(), (e: unknown) => e instanceof PasajeError && e.status === 502);
 });

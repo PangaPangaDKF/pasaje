@@ -21,6 +21,7 @@ import { ClaimCard } from "./ClaimCard";
 import { offlineCountText } from "@/lib/offline";
 import { consultaText, homeLabel, type HomeAction } from "@/lib/home";
 import { clusterLabel } from "@/lib/format";
+import { readTestMode } from "@/lib/test-mode";
 
 function Screen({ id, onClose, children }: { id: HomeAction; onClose: () => void; children: React.ReactNode }) {
   const title = homeLabel(id);
@@ -40,7 +41,7 @@ function Screen({ id, onClose, children }: { id: HomeAction; onClose: () => void
 function NeedWallet() {
   return (
     <>
-      <p className="muted">Primero elige con qué billetera pagas.</p>
+      <p className="muted">Primero entra con correo o Google.</p>
       <ConnectWallet />
     </>
   );
@@ -57,6 +58,9 @@ export function RiderHome() {
   const [screen, setScreen] = useState<HomeAction | null>(null);
   const [offlineUnit, setOfflineUnit] = useState<string | null>(null);
   const params = useSearchParams();
+  // the device key's own test kit only matters in the hidden test mode (plans are bought with Pollar / Coco)
+  const [testMode, setTestMode] = useState(false);
+  useEffect(() => setTestMode(readTestMode()), []);
   useEffect(() => {
     if (params.get("comprar") === "1") setScreen("comprar");
   }, [params]);
@@ -87,7 +91,7 @@ export function RiderHome() {
         <StatusBanners api={health} />
       )}
 
-      {online ? <ClaimCard owner={signer.publicKey ?? null} kind={signer.kind} cluster={health.state === "up" ? health.data.cluster : ""} onClaimed={() => void refresh()} /> : null}
+      {online && testMode ? <ClaimCard owner={signer.publicKey ?? null} kind={signer.kind} cluster={health.state === "up" ? health.data.cluster : ""} onClaimed={() => void refresh()} /> : null}
       <HomeMenu onPick={open} />
       {online ? <RateCard owner={signer.publicKey ?? null} /> : null}
 

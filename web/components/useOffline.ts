@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Keypair } from "@solana/web3.js";
 import { API_BASE } from "@/lib/config";
 import { pasajeApi } from "@/lib/api";
-import { messageFor } from "@/lib/errors";
+import { messageFor, userError } from "@/lib/errors";
 import { availableSlots, clearKit, kitMode, loadKit, markUsed, saveKit, setupMessage, usedSlots, type OfflineKit, type OfflineSlot } from "@/lib/offline";
 import { createDelegateKey, loadDelegateKey } from "@/lib/device-key";
 import { DELEGATE_CAP, LAST_DELEGATE_OWNER, kitFromSetup, prepareDelegateKit, revokeDelegate } from "@/lib/offline-delegate";
@@ -82,7 +82,7 @@ export function useOfflineKit(signer: Signer) {
       setError(null);
       try {
         const s = store();
-        if (!s) throw new Error("este navegador no deja guardar datos; el modo sin internet no funcionará");
+        if (!s) throw userError("Este navegador no deja guardar datos; el modo sin internet no funcionará.");
         const api = pasajeApi(API_BASE);
         let next: OfflineKit;
         if (signer.kind === "device") {
@@ -90,7 +90,7 @@ export function useOfflineKit(signer: Signer) {
           const proof = await signer.signMessage(setupMessage(owner, ts));
           next = kitFromSetup(owner, await api.offlineSetup({ owner, ts, proof }), await api.units());
         } else {
-          if (!signer.canSignMessage) throw new Error("tu billetera no permite firmar mensajes; usa «Billetera de este teléfono» para pagar sin internet");
+          if (!signer.canSignMessage) throw userError("Tu billetera no permite firmar mensajes. Entra con correo o Google para pagar sin internet.");
           const key = createDelegateKey(s);
           setDelegateKey(key);
           next = await prepareDelegateKit({ api, owner, delegate: key.publicKey.toBase58(), cap: DELEGATE_CAP, signTx: signer.signTx, signMessage: signer.signMessage });

@@ -156,7 +156,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
 
       {!signer.publicKey ? (
         <section className="card">
-          <p>Conecta tu billetera para pagar.</p>
+          <p>Entra con correo o Google para pagar.</p>
           <ConnectWallet />
         </section>
       ) : (

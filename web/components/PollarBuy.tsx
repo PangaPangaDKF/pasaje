@@ -7,11 +7,13 @@ import { PollarProvider, addressForChain, usePollar } from "@pollar/react";
 import { API_BASE, FAUCET_BASE } from "@/lib/config";
 import { POLLAR_FARES, POLLAR_KEY, outcomeHash, paymentParams, stepText, type PollarOrder, type PollarStep } from "@/lib/pollar";
 import { explorerTx } from "@/lib/format";
+import { messageFor, PasajeError, userError } from "@/lib/errors";
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = (await r.json().catch(() => ({}))) as T & { error?: string; message?: string };
-  if (!r.ok) throw new Error(j.message || j.error || `HTTP ${r.status}`);
+  // the API's code maps to plain Spanish in messageFor; its raw message never reaches the screen
+  if (!r.ok) throw new PasajeError("http", String(j.error || `HTTP_${r.status}`), String(j.message || ""), r.status);
   return j;
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -28,7 +30,7 @@ function Flow({ owner, onDone }: { owner: string; onDone: () => void }) {
     if (!isAuthenticated) { setStep("login"); return; }
     if (!sol) {
       setStep("wallet");
-      createWallet().catch((e: unknown) => setErr(`No se pudo crear la billetera Solana en Pollar: ${String((e as Error)?.message ?? e)}`));
+      createWallet().catch(() => setErr("No se pudo crear tu billetera en Pollar. Cierra y vuelve a intentar."));
     }
   }, [isAuthenticated, sol, createWallet]);
 
@@ -43,7 +45,8 @@ function Flow({ owner, onDone }: { owner: string; onDone: () => void }) {
       setStep("pay");
       const order = await postJson<PollarOrder>(`${API_BASE}/rails/pollar/order`, { owner, kind: 0, fares: POLLAR_FARES });
       const out = outcomeHash(await sendPayment(paymentParams(order)));
-      if ("error" in out) throw new Error(out.error);
+      // Pollar's own wording can be technical: only the cosign notice (ours, plain Spanish) is shown as is
+      if ("error" in out) throw out.error.startsWith("Pollar pide") ? userError(out.error) : new Error(out.error);
       setTx(out.hash);
       setStep("confirm");
       let last: unknown = null;
@@ -55,7 +58,7 @@ function Flow({ owner, onDone }: { owner: string; onDone: () => void }) {
       setStep("done");
       onDone();
     } catch (e) {
-      setErr(String((e as Error)?.message ?? e));
+      setErr(messageFor(e));
     } finally {
       running.current = false;
     }

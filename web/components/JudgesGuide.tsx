@@ -9,13 +9,16 @@ import { ConnectWallet } from "./ConnectWallet";
 import { ClaimCard } from "./ClaimCard";
 import { StatusBanners } from "./StatusBanners";
 import { FAUCET_BASE } from "@/lib/config";
-import { currentStep, STEPS } from "@/lib/judges";
+import { currentStep, stepsFor } from "@/lib/judges";
+import { readTestMode } from "@/lib/test-mode";
 
 export function JudgesGuide() {
   const signer = useSigner();
   const health = useApiHealth();
   const { pass, refresh } = usePass(signer.publicKey);
   const [kit, setKit] = useState(false);
+  const [testMode, setTestMode] = useState(false);
+  useEffect(() => setTestMode(readTestMode()), []);
   useEffect(() => {
     if (!signer.publicKey || !FAUCET_BASE) return;
     fetch(`${FAUCET_BASE}/claim/${signer.publicKey}`).then((r) => r.json()).then((j) => setKit(!!j.claimed), () => {});
@@ -28,7 +31,7 @@ export function JudgesGuide() {
   }, [signer.publicKey, refresh]);
 
   const fares = Number(pass?.fares ?? 0);
-  const step = currentStep({ connected: !!signer.publicKey, kitClaimed: kit, fares, paid: Number(pass?.rides_total ?? 0) > 0 });
+  const step = currentStep({ connected: !!signer.publicKey, kitClaimed: kit, fares, paid: Number(pass?.rides_total ?? 0) > 0 }, testMode);
   const cluster = health.state === "up" ? health.data.cluster : "";
 
   return (
@@ -38,20 +41,25 @@ export function JudgesGuide() {
       <p className="muted">Pasaje: pagas el pasaje del autobús con un toque (o sin internet, por SMS) y el chofer lo ve al instante. Todo en Solana devnet; el pasajero no necesita SOL.</p>
       {signer.publicKey ? <p className="consult" aria-live="polite">Te quedan {fares} pasajes · viajes pagados: {pass?.rides_total ?? 0}</p> : null}
       <ol className="judge">
-        {STEPS.map((s) => (
+        {stepsFor(testMode).map((s) => (
           <li key={s.id} className={`judge__step ${s.id === step ? "judge__step--on" : ""}`}>
             <h2>{s.title}</h2>
             <p className="muted small">{s.text}</p>
             {s.id === step && s.id === "entrar" ? <ConnectWallet /> : null}
             {s.id === step && s.id === "kit" ? <ClaimCard owner={signer.publicKey} kind={signer.kind} cluster={cluster} onClaimed={() => { setKit(true); void refresh(); }} /> : null}
-            {s.id === step && s.id === "comprar" ? <Link className="btn btn--pay btn--block" href="/?comprar=1">Comprar plan</Link> : null}
+            {s.id === step && s.id === "comprar" ? <Link className="btn btn--pay btn--block" href="/?comprar=1">{testMode ? "Comprar plan" : "Comprar plan con Pollar"}</Link> : null}
             {s.id === step && s.id === "pagar" ? (
               <>
                 <Link className="btn btn--pay btn--block" href="/pagar/14">Pagar Unidad 14</Link>
                 <a className="btn btn--secondary btn--block" href="/chofer/14" target="_blank" rel="noopener">Abrir la pantalla del chofer</a>
               </>
             ) : null}
-            {s.id === step && s.id === "listo" ? <Link className="btn btn--secondary btn--block" href="/">Ir a Pasaje</Link> : null}
+            {s.id === step && s.id === "listo" ? (
+              <>
+                <a className="btn btn--pay btn--block" href="/chofer/14" target="_blank" rel="noopener">Abrir la pantalla del chofer</a>
+                <Link className="btn btn--secondary btn--block" href="/">Ir a Pasaje</Link>
+              </>
+            ) : null}
           </li>
         ))}
       </ol>
