@@ -2,11 +2,14 @@ import * as SystemUI from 'expo-system-ui'
 import { useEffect } from 'react'
 import { Uniwind, useUniwind } from 'uniwind'
 
+import { C } from '@/pasaje/theme'
+
 export type Theme = 'dark' | 'light' | 'system'
 export type ThemeOption = { label: string; name: Theme }
 
-const ACTIVE_TINT = '#059669' // Pasaje green
-const BG_DARK = '#000000'
+// Pasaje identity: AMOLED black + Solana green tint. The Pasaje screens are always black, so the nav header is too.
+const ACTIVE_TINT = C.green
+const BG_DARK = C.bg
 const BG_LIGHT = '#FFFFFF'
 const FG_DARK = '#FAFAFA'
 const FG_LIGHT = '#111827'
@@ -61,16 +64,16 @@ export function useTheme(): UseThemeResult {
     backgroundColor,
     foregroundColor,
     iconColor: { default: mutedColor, selected: ACTIVE_TINT },
-    indicatorColor: isLight ? '#D1FAE5' : '#064E3B',
+    indicatorColor: isLight ? '#D1FAE5' : C.surface2,
     isDark,
     isLight,
     mutedColor,
     navigationHeaderOptions: {
       headerShadowVisible: false,
-      headerStyle: { backgroundColor },
+      headerStyle: { backgroundColor: C.bg },
       headerTitleAlign: 'left',
       headerTintColor: ACTIVE_TINT,
-      headerTitleStyle: { color: foregroundColor },
+      headerTitleStyle: { color: C.text },
     },
     theme,
     themes,

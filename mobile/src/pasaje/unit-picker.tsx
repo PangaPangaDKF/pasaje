@@ -3,6 +3,8 @@
 import { Pressable, Text, View } from 'react-native'
 import { useState } from 'react'
 
+import { tap } from './native.ts'
+import { C } from './theme.ts'
 import { BigButton, Field, Notice } from './ui.tsx'
 import { searchUnits, unitLabel, type UnitChoice } from './units.ts'
 
@@ -25,13 +27,32 @@ export function UnitPicker({
       {hits.map((u) => (
         <Pressable
           accessibilityRole="button"
-          className="min-h-[72px] justify-center rounded-2xl border border-emerald-600 px-4 py-3"
+          className="min-h-[72px] justify-center rounded-3xl px-5 py-3"
           key={u.name}
-          onPress={() => onPick(u.normalized_name ?? u.name)}
+          onPress={() => {
+            tap()
+            onPick(u.normalized_name ?? u.name)
+          }}
+          style={({ pressed }) => ({
+            backgroundColor: C.surface,
+            borderColor: pressed ? C.green : C.purple,
+            borderWidth: 2,
+            transform: [{ scale: pressed ? 0.98 : 1 }],
+          })}
         >
-          <Text className="text-2xl font-bold text-neutral-900 dark:text-white">{unitLabel(u.name)}</Text>
-          {u.route ? <Text className="text-base text-neutral-600 dark:text-neutral-300">{u.route}</Text> : null}
-          {u.active === false ? <Text className="text-base text-red-700">No activa</Text> : null}
+          <Text className="text-2xl font-extrabold" style={{ color: C.text }}>
+            {unitLabel(u.name)}
+          </Text>
+          {u.route ? (
+            <Text className="text-base" style={{ color: C.muted }}>
+              {u.route}
+            </Text>
+          ) : null}
+          {u.active === false ? (
+            <Text className="text-base font-semibold" style={{ color: C.danger }}>
+              No activa
+            </Text>
+          ) : null}
         </Pressable>
       ))}
       {typed && !hits.length ? <Notice kind="warning" text="No está en la lista." /> : null}

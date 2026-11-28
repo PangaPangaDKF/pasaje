@@ -7,6 +7,7 @@ import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-bu
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 import { faresText, HOME_ACTIONS, HOME_ROUTES } from '@/pasaje/home'
 import { usePass, useRider } from '@/pasaje/runtime'
+import { C } from '@/pasaje/theme'
 import { BigButton, Counter, Screen } from '@/pasaje/ui'
 
 export function HomeScreen() {
@@ -27,7 +28,10 @@ export function HomeScreen() {
       <View className="flex-row items-center justify-between gap-2">
         {owner ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Billetera conectada. Mantén presionado para desconectar" onLongPress={() => void disconnect()}>
-            <Text className="rounded-full bg-neutral-100 px-4 py-2 text-base text-neutral-800 dark:bg-neutral-900 dark:text-neutral-100">
+            <Text
+              className="overflow-hidden rounded-full px-4 py-3 text-base font-semibold"
+              style={{ backgroundColor: C.surface, borderColor: C.line, borderWidth: 1, color: C.text }}
+            >
               {`Billetera ${ellipsify(owner)}`}
             </Text>
           </Pressable>
@@ -52,11 +56,15 @@ export function HomeScreen() {
       ))}
 
       <View className="mt-2 flex-row justify-between">
-        <Pressable accessibilityRole="link" onPress={() => router.push('/chofer' as never)}>
-          <Text className="p-3 text-lg font-semibold text-emerald-700 dark:text-emerald-300">Soy chofer</Text>
+        <Pressable accessibilityRole="link" className="min-h-[56px] justify-center" onPress={() => router.push('/chofer' as never)}>
+          <Text className="p-3 text-lg font-bold" style={{ color: C.green }}>
+            Soy chofer
+          </Text>
         </Pressable>
-        <Pressable accessibilityRole="link" onPress={() => router.push('/tools/wallet-actions' as never)}>
-          <Text className="p-3 text-lg text-neutral-500">Pruebas de billetera (MWA)</Text>
+        <Pressable accessibilityRole="link" className="min-h-[56px] justify-center" onPress={() => router.push('/tools/wallet-actions' as never)}>
+          <Text className="p-3 text-lg" style={{ color: C.muted }}>
+            Pruebas de billetera (MWA)
+          </Text>
         </Pressable>
       </View>
     </Screen>

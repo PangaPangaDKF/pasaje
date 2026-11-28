@@ -4,7 +4,7 @@
 //    - page navigations: network-first; on failure serve the cached copy of that page, else the cached "/".
 //    - API / notifier / RPC calls (other origins, or the same-origin /psj/* proxy) are NEVER cached: money screens must read live data.
 // 2) System notifications for the driver page (registration.showNotification) + focus the tab on tap.
-const SHELL = "pasaje-shell-v3";
+const SHELL = "pasaje-shell-v4"; // v4: new bus + phone icon (icon.svg is cache-first)
 const PRECACHE = ["/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (e) => {

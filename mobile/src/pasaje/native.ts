@@ -16,6 +16,8 @@ interface SmsModule {
 interface HapticsModule {
   notificationAsync(type?: unknown): Promise<void>
   NotificationFeedbackType: { Success: unknown }
+  impactAsync?(style?: unknown): Promise<void>
+  ImpactFeedbackStyle?: { Medium: unknown }
 }
 interface NotificationsModule {
   getPermissionsAsync(): Promise<{ granted: boolean }>
@@ -72,6 +74,15 @@ export async function openSmsComposer(number: string, body: string): Promise<'co
 export function buzz() {
   Vibration.vibrate([0, 250, 120, 250]) // long enough to feel while driving
   Haptics?.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined)
+}
+
+/** Light haptic tick on every big button press (Seeker-app feel). expo-haptics when installed, else a 12 ms buzz. */
+export function tap() {
+  if (Haptics?.impactAsync) {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle?.Medium).catch(() => undefined)
+    return
+  }
+  Vibration.vibrate(12)
 }
 
 let notifReady: Promise<boolean> | null = null
