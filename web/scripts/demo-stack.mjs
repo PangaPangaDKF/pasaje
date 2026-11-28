@@ -139,6 +139,10 @@ async function offlineRoutes(rq, rs) {
       if (!p || !owner) throw relayErr("BAD_PAYLOAD", "unknown sender or bad PSJ body", 400);
       return jsonOut(rs, 200, await redeemOffline({ ...p, owner })), true;
     }
+    if (rq.method === "GET" && url.pathname === "/units") { // "Elegir unidad" list (the rider has no camera)
+      const ud = C.decodeAccount("Unit", accounts.get(unitKey));
+      return jsonOut(rs, 200, { units: [{ unit: unitKey, name: UNIT_NAME, route: ROUTE, driver: driver.toBase58(), active: ud.active, rides_total: ud.rides_total.toString() }], simulated: true }), true;
+    }
     m = url.pathname.match(/^\/pay\/status\/([0-9a-f]{32})$/);
     if (rq.method === "GET" && m) {
       const sig = references.get(m[1]);

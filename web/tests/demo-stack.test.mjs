@@ -28,6 +28,9 @@ test("demo stack: buy plan, pay one fare with a real signature, driver SSE gets 
   const h = await j(`${API}/health`);
   assert.equal(h.body.simulated_chain, true);
   assert.equal((await j(`${N}/health`)).body.simulated, true);
+  const units = await j(`${API}/units`);
+  assert.equal(units.status, 200);
+  assert.deepEqual(units.body.units.map((u) => [u.name, u.route, u.active]), [["Unidad 14", "Petare–Chacao", true]]);
 
   const req = createRequire(path.join(apiDir, "package.json"));
   const web3 = req("@solana/web3.js");

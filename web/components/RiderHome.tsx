@@ -1,5 +1,6 @@
 "use client";
-// Rider home: wallet, "Te quedan N pasajes", Comprar plan, Pagar pasaje (QR) and the offline mode.
+// Rider home (UI SPEC 2026-11-28): header + honest banners + the 5 big buttons + the support bubble. Nothing else.
+// Each button opens its screen; wallet choice, balance details, offline slots and plans live inside those screens.
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useSigner, useSignerCtx } from "./useSigner";
@@ -13,7 +14,34 @@ import { BalanceCard } from "./BalanceCard";
 import { BuySheet } from "./BuySheet";
 import { Scanner } from "./Scanner";
 import { OfflinePanel, OfflinePay } from "./Offline";
+import { HomeMenu } from "./HomeMenu";
+import { SoporteBubble } from "./SoporteBubble";
 import { offlineCountText } from "@/lib/offline";
+import { consultaText, homeLabel, type HomeAction } from "@/lib/home";
+
+function Screen({ id, onClose, children }: { id: HomeAction; onClose: () => void; children: React.ReactNode }) {
+  const title = homeLabel(id);
+  return (
+    <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="sheet__panel">
+        <div className="sheet__head">
+          <h2>{title}</h2>
+          <button className="icon-btn" type="button" onClick={onClose} aria-label="Cerrar">✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function NeedWallet() {
+  return (
+    <>
+      <p className="muted">Primero elige con qué billetera pagas.</p>
+      <ConnectWallet />
+    </>
+  );
+}
 
 export function RiderHome() {
   useServiceWorker();
@@ -23,14 +51,22 @@ export function RiderHome() {
   const { enableDevice } = useSignerCtx();
   const { pass, stale, error, loading, refresh } = usePass(signer.publicKey);
   const off = useOfflineKit(signer.device);
-  const [sheet, setSheet] = useState<"buy" | "scan" | "scan-offline" | null>(null);
+  const [screen, setScreen] = useState<HomeAction | null>(null);
   const [offlineUnit, setOfflineUnit] = useState<string | null>(null);
   const params = useSearchParams();
   useEffect(() => {
-    if (params.get("comprar") === "1" && signer.publicKey) setSheet("buy");
-  }, [params, signer.publicKey]);
+    if (params.get("comprar") === "1") setScreen("comprar");
+  }, [params]);
 
   const offline = !online;
+  const close = () => setScreen(null);
+  const k = signer.kind === "device" && off.kit ? off.available.length : 0;
+
+  function open(id: HomeAction) {
+    if (id === "consultar") void refresh();
+    setScreen(id);
+  }
+
   return (
     <main className="page">
       <header className="topbar">
@@ -40,74 +76,108 @@ export function RiderHome() {
       {offline ? (
         <div className="banners">
           <div className="banner banner--warn">
-            <b>Sin internet</b>{forced ? " (simulado para la demo)" : ""}. Puedes pagar con tus pagos preparados: se firman en tu teléfono y se envían por SMS o QR.
+            <b>Sin internet</b>{forced ? " (simulado para la demo)" : ""}. Usa «Pagar sin internet»: se firma en tu teléfono y se envía por SMS o QR.
           </div>
         </div>
       ) : (
         <StatusBanners api={health} />
       )}
 
-      {!signer.publicKey ? (
-        <section className="hero">
-          <h1>Paga tu pasaje con un toque.</h1>
-          <p className="muted">Compra tu plan en USDC, escanea el QR de la unidad y listo. El chofer lo ve al instante. No necesitas SOL.</p>
-          <ConnectWallet />
-        </section>
-      ) : (
-        <>
-          <BalanceCard pass={pass} loading={loading} error={offline ? null : error} stale={stale} onRefresh={refresh} />
+      <HomeMenu onPick={open} />
+
+      {/* 1. Pagar pasaje: QR, or "Elegir unidad" when there is no camera / it fails. */}
+      {screen === "pagar" ? (
+        <Screen id="pagar" onClose={close}>
           {offline ? (
-            <div className="actions">
-              {signer.kind === "device" && off.kit ? (
-                <>
-                  <button className="btn btn--pay btn--block" type="button" disabled={off.available.length === 0} onClick={() => setSheet("scan-offline")}>
-                    Pagar sin internet
-                  </button>
-                  <p className="muted center">{offlineCountText(off.available.length)}</p>
-                </>
-              ) : (
-                <p className="note note--warn">
-                  {signer.kind === "coco"
-                    ? "Coco necesita internet. Para pagar sin datos abre Pasaje en el navegador y prepara tus pagos antes."
-                    : "No preparaste pagos sin internet en este teléfono. Cuando tengas conexión, toca «Preparar pagos sin internet»."}
-                </p>
-              )}
-            </div>
+            <>
+              <p className="note note--warn">Sin internet no se puede pagar en línea. Paga con un pago preparado en este teléfono.</p>
+              <button className="btn btn--pay btn--block" type="button" onClick={() => setScreen("sin-internet")}>Pagar sin internet</button>
+            </>
+          ) : (
+            <Scanner onClose={close} />
+          )}
+        </Screen>
+      ) : null}
+
+      {/* 2. Consultar pasajes: "Te quedan N pasajes · pagos sin internet: K". */}
+      {screen === "consultar" ? (
+        <Screen id="consultar" onClose={close}>
+          {!signer.publicKey ? (
+            <NeedWallet />
           ) : (
             <>
-              <div className="actions">
-                <button className="btn btn--pay btn--block" type="button" onClick={() => setSheet("scan")}>Pagar pasaje</button>
-                <button className="btn btn--secondary btn--block" type="button" onClick={() => setSheet("buy")}>Comprar plan</button>
+              <BalanceCard pass={pass} loading={loading} error={offline ? null : error} stale={stale} onRefresh={refresh} />
+              {consultaText(pass?.fares, k) ? <p className="consult" aria-live="polite">{consultaText(pass?.fares, k)}</p> : null}
+              {signer.kind === "device" && off.kit?.simulated ? <p className="muted small center">Pagos sin internet preparados con el servidor en modo demo.</p> : null}
+              <div className="foot">
+                <ConnectWallet compact />
               </div>
-              <OfflinePanel signer={signer} off={off} onUseDevice={enableDevice} />
             </>
           )}
-          <div className="foot">
-            <ConnectWallet compact />
-          </div>
-        </>
-      )}
+        </Screen>
+      ) : null}
 
-      {sheet === "buy" && signer.publicKey ? (
-        <BuySheet signer={signer} onClose={() => { setSheet(null); void refresh(); }} onBought={() => setTimeout(() => void refresh(), 6000)} />
+      {/* 3. Preparar pago sin internet: create/refresh the offline slots (needs internet once). */}
+      {screen === "preparar" ? (
+        <Screen id="preparar" onClose={close}>
+          {!signer.publicKey ? (
+            <NeedWallet />
+          ) : offline ? (
+            <p className="note note--warn">Para preparar tus pagos necesitas internet una vez. {signer.kind === "device" && off.kit ? `${offlineCountText(off.available.length)}.` : ""}</p>
+          ) : (
+            <OfflinePanel signer={signer} off={off} onUseDevice={enableDevice} />
+          )}
+        </Screen>
       ) : null}
-      {sheet === "scan" || sheet === "scan-offline" ? (
-        <div className="sheet" role="dialog" aria-modal="true" aria-label="Pagar pasaje">
-          <div className="sheet__panel">
-            <div className="sheet__head">
-              <h2>{sheet === "scan" ? "Pagar pasaje" : "Pagar sin internet"}</h2>
-            </div>
-            <Scanner
-              onClose={() => setSheet(null)}
-              onUnit={sheet === "scan-offline" ? (u) => { setSheet(null); setOfflineUnit(u); } : undefined}
-              sub={sheet === "scan-offline" ? "La cámara funciona sin datos." : undefined}
-            />
-          </div>
-        </div>
+
+      {/* 4. Pagar sin internet: sign on the phone, deliver by ONE SMS or a signed QR the driver scans. */}
+      {screen === "sin-internet" ? (
+        <Screen id="sin-internet" onClose={close}>
+          {!signer.publicKey ? (
+            <NeedWallet />
+          ) : signer.kind === "device" && off.kit && off.available.length > 0 ? (
+            <>
+              <p className="muted small center">{offlineCountText(off.available.length)}</p>
+              <Scanner
+                onClose={close}
+                units={off.kit.units.map((u) => ({ name: u.name, route: u.route }))}
+                onUnit={(u) => { setScreen(null); setOfflineUnit(u); }}
+                sub="La cámara funciona sin datos."
+              />
+            </>
+          ) : (
+            <>
+              <p className="note note--warn">
+                {signer.kind === "coco"
+                  ? "Coco necesita internet. Para pagar sin datos abre Pasaje en el navegador de tu teléfono y prepara tus pagos antes."
+                  : signer.kind === "device" && off.kit
+                    ? "Ya usaste todos tus pagos sin internet. Conéctate una vez para renovarlos."
+                    : "No preparaste pagos sin internet en este teléfono. Hazlo antes de salir, con datos."}
+              </p>
+              {signer.kind !== "coco" && !offline ? (
+                <button className="btn btn--secondary btn--block" type="button" onClick={() => setScreen("preparar")}>Preparar pago sin internet</button>
+              ) : null}
+            </>
+          )}
+        </Screen>
       ) : null}
+
+      {/* 5. Comprar plan: 5 USDC = 25 pasajes (Coco USDC inside Coco Wallet). */}
+      {screen === "comprar" ? (
+        signer.publicKey && !offline ? (
+          <BuySheet signer={signer} onClose={() => { close(); void refresh(); }} onBought={() => setTimeout(() => void refresh(), 6000)} />
+        ) : (
+          <Screen id="comprar" onClose={close}>
+            {offline ? <p className="note note--warn">Para comprar un plan necesitas internet.</p> : <NeedWallet />}
+          </Screen>
+        )
+      ) : null}
+
       {offlineUnit && off.kit && signer.device ? (
         <OfflinePay unitName={offlineUnit} kit={off.kit} available={off.available} device={signer.device} onConsume={off.consume} onClose={() => setOfflineUnit(null)} />
       ) : null}
+
+      <SoporteBubble owner={signer.publicKey} />
     </main>
   );
 }

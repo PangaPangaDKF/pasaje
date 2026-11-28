@@ -1,15 +1,16 @@
 "use client";
-// Driver: printable QR of the unit + live fares from the notifier SSE (green card + vibration + sound + notification).
+// Driver (UI SPEC 2026-11-28): unit QR, "Activar avisos", live green "Pasaje recibido" cards (notifier SSE + vibration +
+// sound + notification), "Escanear pago sin internet". Nothing else (+ the support bubble).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { API_BASE, NOTIFIER_BASE } from "@/lib/config";
 import { pasajeApi, type UnitInfo } from "@/lib/api";
 import { messageFor } from "@/lib/errors";
 import { payUrl } from "@/lib/unit";
-import { formatUsdc } from "@/lib/format";
-import { parseFarePayload, toFareCard, agoText, addCard, totals, type FareCard } from "@/lib/fare-event";
+import { parseFarePayload, toFareCard, agoText, addCard, type FareCard } from "@/lib/fare-event";
 import { useApiHealth, useNotifierHealth, isSimulated } from "./useHealth";
 import { StatusBanners } from "./StatusBanners";
+import { SoporteBubble } from "./SoporteBubble";
 import { Scanner } from "./Scanner";
 import { parseQrPayload } from "@/lib/offline";
 import { unitSlug } from "@/lib/unit";
@@ -177,7 +178,6 @@ export function DriverPanel({ unitName }: { unitName: string }) {
     return null;
   }
 
-  const sum = totals(cards);
   // "verificado en Solana" only when the API is reachable AND reports a real chain (cards from history included).
   const chainOk = apiHealth.state === "up" && !simulated;
   const qrValue = origin ? payUrl(origin, unit?.name ?? unitName) : "";
@@ -193,17 +193,6 @@ export function DriverPanel({ unitName }: { unitName: string }) {
       <section className="unitcard">
         <h1>{unit?.name ?? unitName}</h1>
         <p className="muted">{unit?.route ?? (unitErr ? unitErr : "…")}</p>
-      </section>
-
-      <section className="today">
-        <div>
-          <span className="today__n">{sum.fares}</span>
-          <span className="today__l">pasajes hoy</span>
-        </div>
-        <div>
-          <span className="today__n">{formatUsdc(sum.usdcUnits)}</span>
-          <span className="today__l">USDC hoy</span>
-        </div>
       </section>
 
       {!alerts.on ? (
@@ -257,6 +246,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
         <p className="muted small center">El pasajero lo escanea con la cámara del teléfono y paga con un toque.</p>
         <button className="btn btn--ghost btn--block noprint" type="button" onClick={() => window.print()}>Imprimir QR</button>
       </section>
+      <SoporteBubble />
     </main>
   );
 }
