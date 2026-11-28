@@ -32,7 +32,13 @@ stack_preflight
 for port in "$WEB_PORT" 8794; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then echo "port $port is already in use"; exit 2; fi
 done
-[ -d "$ROOT/web/node_modules" ] || { echo "missing web/node_modules (cp -al from a lane that has them)"; exit 2; }
+# web/node_modules: hard-link (no extra disk) from a sibling lane that has them; stop only if none exists
+if [ ! -d "$ROOT/web/node_modules" ]; then
+  for src in "$ROOT"/../pasaje-lane-*/web/node_modules; do
+    [ -d "$src" ] && cp -al "$src" "$ROOT/web/node_modules" && echo "web/node_modules linked from $src" && break
+  done
+fi
+[ -d "$ROOT/web/node_modules" ] || { echo "missing web/node_modules (no lane has them: run npm ci in web/)"; exit 2; }
 
 if [ "$FRESH" = 1 ]; then rm -rf "$PSJ_DATA" "$LEDGER"; fi
 if [ -d "$LEDGER" ] && [ ! -f "$PSJ_DATA/local.json" ]; then echo "chain kept but $PSJ_DATA/local.json is missing: run with --fresh"; exit 2; fi
