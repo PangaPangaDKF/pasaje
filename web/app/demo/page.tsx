@@ -11,9 +11,10 @@ export default async function DemoPage({ searchParams }: { searchParams: Promise
       <header className="demo__head">
         <h1>Pasaje · demo en vivo</h1>
         <ol className="demo__steps">
-          <li><b>1</b> Compra un plan (5 USDC ≈ 25 pasajes según la tasa BCV)</li>
+          <li><b>1</b> Compra el plan: 5 USDC = 25 pasajes</li>
           <li><b>2</b> Paga 1 pasaje a la unidad (0 SOL, paga el relayer)</li>
           <li><b>3</b> El chofer lo ve en segundos, sin revisar Pago Móvil</li>
+          <li><b>4</b> Sin internet: firma en el teléfono y envía 1 SMS o muestra el QR</li>
         </ol>
       </header>
       <div className="demo__panels">

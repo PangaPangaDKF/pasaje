@@ -31,6 +31,17 @@ const BY_CODE: Record<string, string> = {
   BAD_FARES: "Cantidad de pasajes no válida.",
   KIND_MISMATCH: "Tu plan no corresponde a esta billetera.",
   INTERNAL: "Error interno del servidor. No se cobró nada.",
+  NOT_FOUND: "Esta función todavía no está activa en el servidor de Pasaje (próximamente).",
+  HTTP_404: "Esta función todavía no está activa en el servidor de Pasaje (próximamente).",
+  INTENT_EXPIRED: "La firma venció. Vuelve a intentarlo.",
+  INTENT_NOT_FOUND: "Ese pago ya se usó o venció. Vuelve a intentarlo.",
+  WRONG_SIGNER: "La firma no corresponde a tu plan. No se cobró nada.",
+  NONCE_MOVED: "Otro pago usó este turno. Vuelve a intentarlo.",
+  BAD_PROOF: "No se pudo comprobar que esta llave es tuya.",
+  BAD_PAYLOAD: "Ese código no es un pago de Pasaje válido.",
+  BAD_SIGNATURE: "La firma del pago no es válida. No se cobró nada.",
+  SLOT_USED: "Ese pago sin internet ya se cobró antes (no se cobra dos veces).",
+  UNKNOWN_SLOT: "Ese turno sin internet no existe o ya se usó.",
 };
 
 export function messageFor(e: unknown): string {

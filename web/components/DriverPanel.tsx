@@ -10,6 +10,9 @@ import { formatUsdc } from "@/lib/format";
 import { parseFarePayload, toFareCard, agoText, addCard, totals, type FareCard } from "@/lib/fare-event";
 import { useApiHealth, useNotifierHealth, isSimulated } from "./useHealth";
 import { StatusBanners } from "./StatusBanners";
+import { Scanner } from "./Scanner";
+import { parseQrPayload } from "@/lib/offline";
+import { unitSlug } from "@/lib/unit";
 
 type Live = "connecting" | "live" | "reconnecting";
 
@@ -40,6 +43,8 @@ export function DriverPanel({ unitName }: { unitName: string }) {
   const [now, setNow] = useState(() => Date.now());
   const [alerts, setAlerts] = useState<{ on: boolean; perm: string }>({ on: false, perm: "default" });
   const [flash, setFlash] = useState<string | null>(null);
+  const [scan, setScan] = useState(false);
+  const [redeem, setRedeem] = useState<{ s: "working" } | { s: "ok"; text: string } | { s: "error"; text: string } | null>(null);
   const audio = useRef<AudioContext | null>(null);
   const swReg = useRef<ServiceWorkerRegistration | null>(null);
   const simRef = useRef(simulated);
@@ -135,6 +140,34 @@ export function DriverPanel({ unitName }: { unitName: string }) {
     setAlerts({ on: true, perm });
   }
 
+  /** Rider's signed offline QR -> POST /offline/redeem (the API verifies the rider signature, co-signs, submits). */
+  function onPayload(raw: string): string | null {
+    const p = parseQrPayload(raw);
+    if (!p) return "Ese QR no es un pago sin internet de Pasaje.";
+    if (p.unit !== unitSlug(unit?.name ?? unitName)) return `Ese pago es para otra unidad (${p.unit}).`;
+    setScan(false);
+    setRedeem({ s: "working" });
+    pasajeApi(API_BASE)
+      .offlineRedeem(raw.trim())
+      .then((r) => {
+        if (!r.ok) throw new Error(r.status || "no confirmado");
+        setRedeem({ s: "ok", text: r.simulated ? "Pago sin internet cobrado (modo demo, simulado)." : "Pago sin internet cobrado y confirmado en Solana." });
+        if (r.signature) {
+          const card = toFareCard(
+            { key: `${r.signature}:0`, signature: r.signature, unit: unit?.unit ?? "", unit_name: r.unit_name ?? unit?.name ?? unitName, fares: 1, rider: `${p.owner.slice(0, 4)}…${p.owner.slice(-4)}`, confirmed_at: new Date().toISOString() },
+            { simulated: simRef.current || r.simulated === true },
+          );
+          setCards((cur) => {
+            const next = addCard(cur, card);
+            if (next !== cur) announce(card);
+            return next;
+          });
+        }
+      })
+      .catch((e) => setRedeem({ s: "error", text: messageFor(e) }));
+    return null;
+  }
+
   const sum = totals(cards);
   const qrValue = origin ? payUrl(origin, unit?.name ?? unitName) : "";
 
@@ -169,6 +202,21 @@ export function DriverPanel({ unitName }: { unitName: string }) {
           Avisos activos: sonido y vibración{alerts.perm === "granted" ? " + notificaciones" : alerts.perm === "denied" ? " (notificaciones bloqueadas en el navegador)" : ""}. Deja esta pantalla abierta.
         </p>
       )}
+
+      <button className="btn btn--secondary btn--block" type="button" onClick={() => { setRedeem(null); setScan(true); }}>Escanear pago sin internet</button>
+      {redeem ? (
+        <p className={`note ${redeem.s === "ok" ? "note--ok" : redeem.s === "error" ? "note--bad" : ""}`} role="status">
+          {redeem.s === "working" ? "Verificando la firma del pasajero y enviando a Solana…" : redeem.text}
+        </p>
+      ) : null}
+      {scan ? (
+        <div className="sheet" role="dialog" aria-modal="true" aria-label="Escanear pago sin internet">
+          <div className="sheet__panel">
+            <div className="sheet__head"><h2>Pago sin internet</h2></div>
+            <Scanner onPayload={onPayload} onClose={() => setScan(false)} hint="Escanea el QR del pasajero" sub="El pasajero lo muestra en «Pagar sin internet»." />
+          </div>
+        </div>
+      ) : null}
 
       <section className="fares" aria-live="polite">
         {cards.length === 0 ? (

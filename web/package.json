@@ -13,12 +13,15 @@
     "demo:stack": "node scripts/demo-stack.mjs"
   },
   "dependencies": {
+    "@cocowallet/miniapp-sdk": "0.15.0",
+    "@noble/curves": "1.9.7",
     "@solana-mobile/wallet-standard-mobile": "0.7.1",
     "@solana/wallet-adapter-base": "0.9.27",
     "@solana/wallet-adapter-phantom": "0.9.28",
     "@solana/wallet-adapter-react": "0.15.39",
     "@solana/wallet-adapter-react-ui": "0.9.39",
     "@solana/web3.js": "1.98.4",
+    "buffer": "6.0.3",
     "next": "15.5.29",
     "qr-scanner": "1.4.2",
     "qrcode.react": "4.2.0",

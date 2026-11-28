@@ -6,7 +6,15 @@ import { useRouter } from "next/navigation";
 import type QrScannerType from "qr-scanner";
 import { parseUnitFromQr, unitSlug } from "@/lib/unit";
 
-export function Scanner({ onClose }: { onClose?: () => void }) {
+export function Scanner({ onClose, onUnit, onPayload, hint = "Escanea el QR de la unidad", sub = "Está pegado cerca del chofer." }: {
+  onClose?: () => void;
+  /** Unit mode: called with the parsed unit name instead of navigating to /pagar/<unidad>. */
+  onUnit?: (unitName: string) => void;
+  /** Payload mode (driver scanning a rider's signed QR): raw text; return an error string to keep scanning. */
+  onPayload?: (raw: string) => string | null;
+  hint?: string;
+  sub?: string;
+}) {
   const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   const scannerRef = useRef<QrScannerType | null>(null);
@@ -16,13 +24,23 @@ export function Scanner({ onClose }: { onClose?: () => void }) {
   const [manual, setManual] = useState("");
 
   function go(value: string) {
+    if (onPayload) {
+      const err = onPayload(value);
+      if (err) {
+        setError(err);
+        return;
+      }
+      stop();
+      return;
+    }
     const unit = parseUnitFromQr(value);
     if (!unit) {
       setError("Ese código no es de una unidad de Pasaje. Escribe el número de la unidad, por ejemplo 14.");
       return;
     }
     stop();
-    router.push(`/pagar/${encodeURIComponent(unitSlug(unit))}`);
+    if (onUnit) onUnit(unit);
+    else router.push(`/pagar/${encodeURIComponent(unitSlug(unit))}`);
   }
 
   async function start() {
@@ -67,8 +85,8 @@ export function Scanner({ onClose }: { onClose?: () => void }) {
         <div className="scan__frame" aria-hidden="true" />
         {!active ? (
           <div className="scan__hint">
-            <strong>Escanea el QR de la unidad</strong>
-            <span>Está pegado cerca del chofer.</span>
+            <strong>{hint}</strong>
+            <span>{sub}</span>
             <button className="btn btn--primary" type="button" onClick={start} disabled={starting}>
               {starting ? "Abriendo cámara…" : "Abrir cámara"}
             </button>
@@ -84,9 +102,9 @@ export function Scanner({ onClose }: { onClose?: () => void }) {
           go(manual);
         }}
       >
-        <label htmlFor="unidad">¿Sin cámara? Escribe la unidad</label>
+        <label htmlFor="unidad">{onPayload ? "¿Sin cámara? Pega el código del pasajero" : "¿Sin cámara? Escribe la unidad"}</label>
         <div className="row">
-          <input id="unidad" className="input" inputMode="text" value={manual} onChange={(e) => setManual(e.target.value)} placeholder="14" autoComplete="off" spellCheck={false} />
+          <input id="unidad" className="input" inputMode="text" value={manual} onChange={(e) => setManual(e.target.value)} placeholder={onPayload ? "PSJ1|…" : "14"} autoComplete="off" spellCheck={false} />
           <button className="btn btn--primary" type="submit">Seguir</button>
         </div>
       </form>

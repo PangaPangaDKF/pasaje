@@ -1,51 +1,97 @@
 "use client";
-// "Comprar plan": choose a COUNT, the API quotes it from the chain (BCV rate), the wallet signs, the relayer pays the fee.
+// "Comprar plan": choose a COUNT, the API quotes it from the chain, then
+//  - browser: the Solana wallet signs the API's tx (fee payer = relayer, 0 SOL) -> /pay/submit;
+//  - Coco: USDC transfer of the EXACT quoted amount to the rail's deposit address via MiniApp.sendTransaction, then the
+//    API's watcher credits the plan on Solana. If the API does not expose the Coco rail (or its network is not one Coco
+//    can send on), the sheet says "próximamente" honestly.
 import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/config";
-import { pasajeApi, type BuyOrder, type Rail } from "@/lib/api";
-import { PLANS, railChoices, DEFAULT_RAIL } from "@/lib/plans";
-import { planSummary, explorerTx } from "@/lib/format";
-import { messageFor } from "@/lib/errors";
+import { pasajeApi, type BuyOrder, type CocoOrder, type Rail } from "@/lib/api";
+import { PLANS, railChoices, DEFAULT_RAIL, COCO_RAIL } from "@/lib/plans";
+import { planSummary, explorerTx, formatUsdc } from "@/lib/format";
+import { messageFor, PasajeError } from "@/lib/errors";
+import { COCO_CHAINS, cocoBuyStatus, cocoErrorText, erc20TransferData, usdcExact } from "@/lib/coco";
 import type { Signer } from "./useSigner";
 
-type Step = { s: "plans" } | { s: "quoting"; fares: number } | { s: "review"; order: BuyOrder } | { s: "signing"; order: BuyOrder } | { s: "done"; order: BuyOrder; sig?: string; simulated?: boolean } | { s: "error"; msg: string };
+type Order = { rail: "solana"; o: BuyOrder } | { rail: "coco"; o: CocoOrder };
+type Step =
+  | { s: "plans" }
+  | { s: "quoting"; fares: number }
+  | { s: "review"; order: Order }
+  | { s: "signing"; order: Order; label: string }
+  | { s: "done"; order: Order; sig?: string; simulated?: boolean; pending?: boolean; evmHash?: string }
+  | { s: "error"; msg: string };
+
+const fares = (o: Order) => (o.rail === "solana" ? o.o.fares : o.o.quote.fares);
 
 export function BuySheet({ signer, onClose, onBought }: { signer: Signer; onClose: () => void; onBought: () => void }) {
   const [step, setStep] = useState<Step>({ s: "plans" });
   const [rails, setRails] = useState<Rail[] | null>(null);
   const [railsErr, setRailsErr] = useState<string | null>(null);
   const api = pasajeApi(API_BASE);
+  const inCoco = signer.kind === "coco";
 
   useEffect(() => {
     api.rails().then((r) => setRails(r.rails), (e) => setRailsErr(messageFor(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function choose(fares: number) {
+  const preferred = inCoco ? COCO_RAIL : DEFAULT_RAIL;
+  const choices = rails ? railChoices(rails, preferred) : [];
+  const coco = cocoBuyStatus(rails?.find((r) => r.id === COCO_RAIL));
+  const canBuy = inCoco ? coco.ok : choices.find((c) => c.id === DEFAULT_RAIL)?.selectable ?? false;
+
+  async function choose(n: number) {
     if (!signer.publicKey) return;
-    setStep({ s: "quoting", fares });
+    setStep({ s: "quoting", fares: n });
     try {
-      setStep({ s: "review", order: await api.buyOrder(signer.publicKey, fares) });
+      const order: Order = inCoco ? { rail: "coco", o: await api.cocoOrder(signer.publicKey, n) } : { rail: "solana", o: await api.buyIntent(signer.publicKey, n) };
+      setStep({ s: "review", order });
     } catch (e) {
       setStep({ s: "error", msg: messageFor(e) });
     }
   }
 
-  async function sign(order: BuyOrder) {
-    setStep({ s: "signing", order });
+  async function sign(order: Order) {
     try {
-      if (!order.next.startsWith("sign, then POST /pay/submit")) throw new Error("El relayer no está configurado; esta compra necesitaría SOL para la comisión. No se cobró nada.");
-      const signed = await signer.signTx(order.tx);
-      const r = await api.submit(signed);
-      setStep({ s: "done", order, sig: r.signature, simulated: r.simulated });
-      onBought();
+      if (order.rail === "solana") {
+        setStep({ s: "signing", order, label: "Firma en tu billetera…" });
+        if (!order.o.next.startsWith("sign")) throw new Error("El relayer no está configurado; esta compra necesitaría SOL para la comisión. No se cobró nada.");
+        const signed = await signer.signTx(order.o.tx);
+        setStep({ s: "signing", order, label: "Enviando a Solana…" });
+        const r = await api.submit(signed);
+        setStep({ s: "done", order, sig: r.signature, simulated: r.simulated });
+        onBought();
+        return;
+      }
+      const chainId = COCO_CHAINS[order.o.network];
+      if (!chainId) throw new PasajeError("http", "RAIL_DISABLED", `la red ${order.o.network} no está en Coco`);
+      setStep({ s: "signing", order, label: "Confirma el pago en Coco…" });
+      const { MiniApp } = await import("@cocowallet/miniapp-sdk");
+      let hash: string;
+      try {
+        ({ hash } = await MiniApp.sendTransaction({ to: order.o.token, data: erc20TransferData(order.o.pay_to, order.o.amount_units), value: "0x0", chainId, requiredFunds: { token: "USDC", amount: usdcExact(order.o.amount_units) } }));
+      } catch (e) {
+        const { code, text } = cocoErrorText(e);
+        throw new PasajeError(code === "USER_REJECTED" ? "rejected" : "wallet", code, text);
+      }
+      MiniApp.recordTransaction({ txHash: hash, amount: Number(order.o.amount_units) / 1e6, tokenSymbol: "USDC", chainId, comment: `Pasaje: ${fares(order)} pasajes` }).catch(() => {});
+      setStep({ s: "signing", order, label: "Pago enviado. Acreditando tus pasajes en Solana…" });
+      // The API watcher needs confirmations; poll the order up to ~90 s, then show it as pending (honest).
+      for (let i = 0; i < 18; i++) {
+        await new Promise((r) => setTimeout(r, 5000));
+        const st = await api.orderStatus(COCO_RAIL, order.o.id).catch(() => null);
+        if (st && /credited|done|confirmed/i.test(st.status)) {
+          setStep({ s: "done", order, evmHash: hash });
+          onBought();
+          return;
+        }
+      }
+      setStep({ s: "done", order, evmHash: hash, pending: true });
     } catch (e) {
       setStep({ s: "error", msg: messageFor(e) });
     }
   }
-
-  const choices = rails ? railChoices(rails) : [];
-  const directOk = choices.find((c) => c.id === DEFAULT_RAIL)?.selectable ?? false;
 
   return (
     <div className="sheet" role="dialog" aria-modal="true" aria-label="Comprar plan">
@@ -57,16 +103,18 @@ export function BuySheet({ signer, onClose, onBought }: { signer: Signer; onClos
 
         {step.s === "plans" || step.s === "quoting" ? (
           <>
-            <p className="muted">Elige cuántos pasajes quieres. El precio lo fija la tasa BCV en Solana al momento de comprar.</p>
             <div className="plans">
               {PLANS.map((p) => (
-                <button key={p.fares} type="button" className={`plan ${"featured" in p && p.featured ? "plan--featured" : ""}`} disabled={step.s === "quoting" || !directOk} onClick={() => choose(p.fares)}>
-                  <span className="plan__n">{p.fares}</span>
-                  <span className="plan__label">pasajes · {p.label}</span>
+                <button key={p.fares} type="button" className="plan plan--featured" disabled={step.s === "quoting" || !canBuy} onClick={() => choose(p.fares)}>
+                  <span className="plan__label">{p.label}</span>
+                  <span className="plan__n">{p.fares} <small>pasajes</small></span>
+                  <span className="plan__price">{p.advertised}</span>
                   <span className="plan__hint">{step.s === "quoting" && step.fares === p.fares ? "Cotizando…" : p.hint}</span>
                 </button>
               ))}
             </div>
+            <p className="muted small">El monto exacto lo calcula Solana con la tasa del día y lo ves antes de firmar.</p>
+            {inCoco && !coco.ok && rails ? <p className="note note--warn">{coco.why}</p> : null}
             <h3 className="sheet__sub">Cómo pagas</h3>
             {railsErr ? <p className="note note--bad">{railsErr}</p> : null}
             <ul className="rails">
@@ -83,21 +131,27 @@ export function BuySheet({ signer, onClose, onBought }: { signer: Signer; onClos
 
         {step.s === "review" || step.s === "signing" ? (
           (() => {
-            const sum = planSummary(step.order.quote);
+            const q = step.order.o.quote;
+            const sum = planSummary(q);
+            const total = step.order.rail === "coco" ? usdcExact(step.order.o.amount_units).replace(".", ",") : sum.total;
             return (
               <>
                 <div className="quote">
-                  <p className="quote__big">{step.order.fares} pasajes</p>
-                  <p className="quote__total">{sum.total} USDC</p>
+                  <p className="quote__big">{fares(step.order)} pasajes</p>
+                  <p className="quote__total">{total} USDC</p>
                   <p className="muted">
-                    {sum.perFare} USDC por pasaje · equivale a <b>{sum.perFareBs} Bs</b> por pasaje a la tasa BCV
+                    {sum.perFare} USDC por pasaje · equivale a <b>{sum.perFareBs} Bs</b> por pasaje
                   </p>
-                  <p className="muted small">Comisión de red: la paga Pasaje (tú necesitas 0 SOL).</p>
+                  {step.order.rail === "coco" ? (
+                    <p className="muted small">Pagas con tu USDC de Coco ({step.order.o.network}). {step.order.o.aviso ?? ""}</p>
+                  ) : (
+                    <p className="muted small">Comisión de red: la paga Pasaje (tú necesitas 0 SOL).</p>
+                  )}
                 </div>
                 <button className="btn btn--primary btn--block btn--big" type="button" disabled={step.s === "signing"} onClick={() => sign(step.order)}>
-                  {step.s === "signing" ? "Firmando…" : `Firmar y pagar ${sum.total} USDC`}
+                  {step.s === "signing" ? step.label : `${step.order.rail === "coco" ? "Pagar con Coco" : "Firmar y pagar"} ${total} USDC`}
                 </button>
-                <button className="btn btn--ghost btn--block" type="button" disabled={step.s === "signing"} onClick={() => setStep({ s: "plans" })}>Cambiar plan</button>
+                <button className="btn btn--ghost btn--block" type="button" disabled={step.s === "signing"} onClick={() => setStep({ s: "plans" })}>Volver</button>
               </>
             );
           })()
@@ -105,10 +159,15 @@ export function BuySheet({ signer, onClose, onBought }: { signer: Signer; onClos
 
         {step.s === "done" ? (
           <div className="done">
-            <div className="check" aria-hidden="true">✓</div>
-            <p className="done__title">¡Plan comprado!</p>
-            <p className="muted">+{step.order.fares} pasajes</p>
-            {step.simulated ? <p className="note note--demo">Modo demo: transacción simulada, sin enlace al explorador.</p> : step.sig ? <a className="link" href={explorerTx(step.sig)} target="_blank" rel="noreferrer">Ver en el explorador (devnet) ↗</a> : null}
+            <div className={`check ${step.pending ? "check--wait" : ""}`} aria-hidden="true">{step.pending ? "…" : "✓"}</div>
+            <p className="done__title">{step.pending ? "Pago enviado" : "¡Plan comprado!"}</p>
+            <p className="muted">{step.pending ? `Tus ${fares(step.order)} pasajes aparecen cuando Solana confirme el depósito.` : `+${fares(step.order)} pasajes`}</p>
+            {step.evmHash ? <p className="muted small mono">tx Coco: {step.evmHash.slice(0, 10)}…</p> : null}
+            {step.simulated ? (
+              <p className="note note--demo">Modo demo: transacción simulada{step.sig ? ` (tx local ${step.sig.slice(0, 8)}…)` : ""}, no va a devnet.</p>
+            ) : step.sig ? (
+              <a className="link" href={explorerTx(step.sig)} target="_blank" rel="noreferrer">Ver en el explorador (devnet) ↗</a>
+            ) : null}
             <button className="btn btn--primary btn--block" type="button" onClick={onClose}>Listo</button>
           </div>
         ) : null}

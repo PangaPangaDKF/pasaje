@@ -25,6 +25,8 @@ const { eventStore } = await imp(`${notifierDir}/src/store.mjs`);
 const { sseHub } = await imp(`${notifierDir}/src/sse.mjs`);
 const { createNotifier, unitNameResolver } = await imp(`${notifierDir}/src/notifier.mjs`);
 const { makeNotifierServer } = await imp(`${notifierDir}/server.mjs`);
+const OFF = await import(path.join(here, "../lib/offline.ts"));
+const UNIT = await import(path.join(here, "../lib/unit.ts")); // the SAME builder the phone uses (isomorphic)
 const req = createRequire(path.join(apiDir, "package.json"));
 const { ed25519 } = req("@noble/curves/ed25519");
 const bs58 = req("bs58").default ?? req("bs58");
@@ -66,6 +68,86 @@ async function emitFarePaid({ unit = unitKey, pass, fares, amount, ref }) {
   const signature = fakeSig();
   await notifier.handleLogs({ signature, err: null, logs: logsFor("PayFare", data) });
   return signature;
+}
+
+const references = new Map(); // pay_fare ref (hex) -> fake signature, for GET /pay/status/:reference
+
+// ---- offline (partial signing + durable nonce), SIMULATED: K fake nonce slots per rider, the phone signs offline,
+// redeem rebuilds the identical message with lib/offline.ts, verifies the rider's ed25519 signature, then applies 1 fare.
+const SMS_NUMBER = process.env.DEMO_SMS_NUMBER || "2777";
+const kits = new Map(); // owner -> kit (+ phone)
+function makeKit(owner, phone) {
+  const fareIx = C.payFareIx({ owner, unitName: UNIT_NAME, driver, mint, fares: 1, ref: Buffer.alloc(16, 0x50) });
+  const kit = {
+    owner, program: PID, relayer: feePayer.toBase58(), sms_number: SMS_NUMBER, sms_cost_bs: "5,00", simulated: true, prepared_at: new Date().toISOString(),
+    slots: Array.from({ length: 5 }, (_, i) => ({ k: i + 1, nonce_account: kp().publicKey.toBase58(), nonce_value: kp().publicKey.toBase58(), used: false })),
+    units: [{ name: UNIT_NAME, route: ROUTE, fare_ix: { program_id: fareIx.programId.toBase58(), keys: fareIx.keys.map((k) => ({ pubkey: k.pubkey.toBase58(), is_signer: k.isSigner, is_writable: k.isWritable })), data_b64: Buffer.from(fareIx.data).toString("base64") } }],
+  };
+  kits.set(owner, { kit, phone: phone || null });
+  return kit;
+}
+async function redeemOffline({ owner, unit: slug, k, signature }) {
+  const entry = kits.get(owner);
+  if (!entry) throw relayErr("UNKNOWN_SLOT", "no offline setup for this rider", 404);
+  const slot = entry.kit.slots.find((x) => x.k === k);
+  if (!slot) throw relayErr("UNKNOWN_SLOT", "unknown slot", 404);
+  if (slot.used) throw relayErr("SLOT_USED", "this nonce slot was already used", 409);
+  const u = entry.kit.units.find((x) => UNIT.unitSlug(x.name) === slug);
+  if (!u) throw relayErr("UNIT_NOT_FOUND", "unit not in the offline kit", 404);
+  const msg = OFF.buildOfflineMessage(entry.kit, slot, u.fare_ix);
+  if (!ed25519.verify(signature, msg, new web3.PublicKey(owner).toBytes())) throw relayErr("BAD_SIGNATURE", "rider signature does not match the rebuilt message", 401);
+  const pk = C.farePassPda(owner, KIND.SOLANA).toBase58();
+  const p = accounts.get(pk) ? C.decodeAccount("FarePass", accounts.get(pk)) : null;
+  if (!p || p.fares < 1n) throw relayErr("NOT_ENOUGH_FARES", "not enough fares", 409);
+  slot.used = true; // the durable nonce advances: one fare per slot
+  accounts.set(pk, C.encodeAccount("FarePass", { ...p, fares: p.fares - 1n, rides_total: p.rides_total + 1n }));
+  const ud = C.decodeAccount("Unit", accounts.get(unitKey));
+  putUnit(ud.rides_total + 1n);
+  const sig = await emitFarePaid({ unit: unitKey, pass: pk, fares: 1n, amount: p.price_per_fare, ref: "50".repeat(16) });
+  console.log(`[demo] offline redeem k=${k} ${UNIT_NAME} <- ${owner.slice(0, 4)}…`);
+  return { ok: true, simulated: true, signature: sig, unit_name: UNIT_NAME, fares_after: (p.fares - 1n).toString(), status: "confirmed" };
+}
+async function readJson(rq) { let raw = ""; for await (const c of rq) { raw += c; if (raw.length > 4096) break; } try { return JSON.parse(raw || "{}"); } catch { return {}; } }
+const jsonOut = (rs, status, body) => { rs.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST, OPTIONS" }); rs.end(JSON.stringify(body)); };
+async function offlineRoutes(rq, rs) {
+  const url = new URL(rq.url, "http://x");
+  try {
+    if (rq.method === "POST" && url.pathname === "/offline/setup") {
+      const b = await readJson(rq);
+      const ts = Number(b.ts);
+      if (typeof b.owner !== "string" || !Number.isInteger(ts) || Math.abs(ts - nowS()) > 300) throw relayErr("BAD_PROOF", "owner/ts missing or stale", 400);
+      const proof = bs58.decode(String(b.proof || ""));
+      if (!ed25519.verify(proof, new TextEncoder().encode(OFF.setupMessage(b.owner, ts)), new web3.PublicKey(b.owner).toBytes())) throw relayErr("BAD_PROOF", "setup proof does not verify", 401);
+      return jsonOut(rs, 200, makeKit(b.owner, b.phone)), true;
+    }
+    let m = url.pathname.match(/^\/offline\/slots\/([^/]+)$/);
+    if (rq.method === "GET" && m) {
+      const e = kits.get(decodeURIComponent(m[1]));
+      if (!e) throw relayErr("UNKNOWN_SLOT", "no offline setup", 404);
+      return jsonOut(rs, 200, e.kit), true;
+    }
+    if (rq.method === "POST" && url.pathname === "/offline/redeem") {
+      const b = await readJson(rq);
+      const p = OFF.parseQrPayload(String(b.payload || ""));
+      if (!p) throw relayErr("BAD_PAYLOAD", "not a PSJ1 payload", 400);
+      return jsonOut(rs, 200, await redeemOffline(p)), true;
+    }
+    if (rq.method === "POST" && url.pathname === "/offline/sms") { // simulated provider inbound: {from, body}
+      const b = await readJson(rq);
+      const p = OFF.parseSmsBody(String(b.body || ""));
+      const owner = [...kits.entries()].find(([, e]) => e.phone && e.phone === b.from)?.[0];
+      if (!p || !owner) throw relayErr("BAD_PAYLOAD", "unknown sender or bad PSJ body", 400);
+      return jsonOut(rs, 200, await redeemOffline({ ...p, owner })), true;
+    }
+    m = url.pathname.match(/^\/pay\/status\/([0-9a-f]{32})$/);
+    if (rq.method === "GET" && m) {
+      const sig = references.get(m[1]);
+      return jsonOut(rs, sig ? 200 : 404, sig ? { reference: m[1], status: "confirmed", signature: sig, simulated: true } : { error: "NOT_FOUND" }), true;
+    }
+  } catch (e) {
+    return jsonOut(rs, e.status || 500, { error: e.code || "INTERNAL", message: e.message }), true;
+  }
+  return false;
 }
 
 // ---- fake relayer: verifies the user's signature, applies the instruction to the memory chain, emits the event ----
@@ -115,8 +197,9 @@ const relayer = {
       const u = C.decodeAccount("Unit", accounts.get(unit));
       putUnit(u.rides_total + fares);
       const signature = await emitFarePaid({ unit, pass: pk, fares, amount: p.price_per_fare * fares, ref });
+      references.set(ref, signature);
       console.log(`[demo] pay_fare ${fares} ${UNIT_NAME} <- ${owner.slice(0, 4)}…`);
-      return { signature, simulated: true };
+      return { signature, simulated: true, reference: ref };
     }
     throw relayErr("NOT_ALLOWED", "instruction not allowlisted");
   },
@@ -137,7 +220,12 @@ function withSimulatedHealth(inner, flag) {
   };
 }
 
-http.createServer(withSimulatedHealth(apiInner, { simulated_chain: true, demo: "in-memory chain, fake relayer; nothing goes to devnet" })).listen(API_PORT, () =>
+const apiHandler = withSimulatedHealth(apiInner, { simulated_chain: true, demo: "in-memory chain, fake relayer; nothing goes to devnet" });
+http.createServer(async (rq, rs) => {
+  if (rq.method === "OPTIONS") return jsonOut(rs, 204, {});
+  if (await offlineRoutes(rq, rs)) return;
+  return apiHandler(rq, rs);
+}).listen(API_PORT, () =>
   console.log(`[demo] API (SIMULATED chain) http://localhost:${API_PORT}  unit "${UNIT_NAME}" · ${ROUTE}`));
 
 const notifierHandler = withSimulatedHealth(notifierInner, { simulated: true });

@@ -48,3 +48,30 @@ test("wallet errors: rejection vs failure", () => {
   assert.match(messageFor(walletError(new Error("User rejected"))), /Cancelaste/);
   assert.equal(walletError(new Error("boom")).kind, "wallet");
 });
+
+test("buy plan: POST /buy/intent first, falls back to /rails/solana-direct/order only on 404", async () => {
+  const seen: string[] = [];
+  const api = pasajeApi("http://api", async (url) => {
+    seen.push(url);
+    if (url.endsWith("/buy/intent")) return new Response(JSON.stringify({ error: "NOT_FOUND" }), { status: 404 });
+    return new Response(JSON.stringify({ tx: "T", fares: 25 }));
+  });
+  const o = await api.buyIntent("Own", 25);
+  assert.equal(o.tx, "T");
+  assert.deepEqual(seen, ["http://api/buy/intent", "http://api/rails/solana-direct/order"]);
+  const api2 = pasajeApi("http://api", json(409, { error: "RATE_STALE", message: "vieja" }));
+  await assert.rejects(api2.buyIntent("Own", 25), (e: unknown) => e instanceof PasajeError && e.code === "RATE_STALE");
+});
+
+test("Coco pay = intent kind 1 then /pay/evm; offline redeem posts the raw payload", async () => {
+  const seen: { url: string; body: unknown }[] = [];
+  const api = pasajeApi("http://api", async (url, init) => { seen.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null }); return new Response("{}"); });
+  await api.payIntentEvm("Unidad 14", "0xabc");
+  await api.payEvm("id1", "0xsig");
+  await api.offlineRedeem("PSJ1|x");
+  assert.deepEqual(seen, [
+    { url: "http://api/pay/intent", body: { unit: "Unidad 14", owner: "0xabc", kind: 1, fares: 1 } },
+    { url: "http://api/pay/evm", body: { intent_id: "id1", signature: "0xsig" } },
+    { url: "http://api/offline/redeem", body: { payload: "PSJ1|x" } },
+  ]);
+});

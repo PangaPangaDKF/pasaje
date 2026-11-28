@@ -6,7 +6,7 @@ import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { clusterApiUrl } from "@solana/web3.js";
-import { BurnerProvider } from "@/components/useSigner";
+import { SignerProvider } from "@/components/useSigner";
 
 function MobileWallet() {
   useEffect(() => {
@@ -39,10 +39,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <ConnectionProvider endpoint={endpoint} config={{ commitment: "confirmed" }}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>
-          <BurnerProvider>
+          <SignerProvider>
             <MobileWallet />
             {children}
-          </BurnerProvider>
+          </SignerProvider>
         </WalletModalProvider>
       </WalletProvider>
     </ConnectionProvider>
