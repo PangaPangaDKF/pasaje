@@ -1,0 +1,17 @@
+{
+  "name": "pasaje-relayer",
+  "private": true,
+  "type": "module",
+  "description": "Fee-payer relayer for Pasaje: riders buy and pay fares without holding SOL.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@solana/web3.js": "1.98.4"
+  },
+  "devDependencies": {
+    "litesvm": "0.8.0"
+  }
+}
