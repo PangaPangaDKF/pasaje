@@ -127,3 +127,16 @@ backend rebuilds the identical message, verifies the rider's signature, co-signs
 delegate/PIN SMS path remains only as fallback.
 - Messaging provider (premium short code) charges a commission in phone saldo for `SALDO` (fares left) and `PSJ`
   (offline fare) — Pasaje records the provider's signed billing callback; mock aggregator for the hackathon.
+
+## FINAL SCOPE 2026-11-27 (owner) — this is the stack to finish
+1. ONLINE: rider page scans the driver's QR → builds the tx → fare charged + debited ("te quedan N-1") → driver notified.
+2. OFFLINE by reading the QR: the driver's static QR (unit id) is scanned without data; the phone builds + signs the
+   partial-signing tx (durable nonce, fee payer = relayer) offline and delivers it by (a) ONE SMS to the messaging
+   provider when there is signal, or (b) a SIGNED QR the DRIVER scans with his online phone → backend verifies the
+   rider's signature, co-signs as fee payer, submits, notifies. Neither driver nor provider can forge a fare.
+3. ONE WEB PAGE, openable in a phone browser AND inside Coco Wallet (WebView). Inside Coco: buy the plan with Coco USDC
+   and pay online with "Coco signs, Solana verifies" (pay_fare_evm). Offline payments run in the browser page (service
+   worker cache + the rider's Solana device key); a Coco WebView cannot open without data.
+4. Pasaje holds a bolívar balance to pay the messaging provider live (SMS + commissions); plan revenue covers those
+   costs (record each provider charge; never touch the rider's saldo directly).
+5. Business model = stablecoin (USDC) volume flowing through the app at scale. No business math in the MVP pitch.
