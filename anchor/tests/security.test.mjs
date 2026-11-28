@@ -208,7 +208,11 @@ test("F5 treasury: never the vault nor a token account owned by the Config PDA (
   {
     const env = bare();
     env.setUpgradeAuthority(env.admin.publicKey);
-    expectFail(env.send([await initIx(env, env.admin, { treasury: C.VAULT })], [env.admin]), "InvalidTreasury");
+    // At init the vault does not exist yet: Anchor refuses treasury = vault as AccountNotInitialized before our
+    // InvalidTreasury check runs. Either refusal is the security property (no config is created).
+    const r = env.send([await initIx(env, env.admin, { treasury: C.VAULT })], [env.admin]);
+    expectFail(r);
+    assert.match(r.logs.join("\n") + "\n" + r.err, /InvalidTreasury|AccountNotInitialized/);
     const cfgOwned = env.tokenAccount(C.CONFIG);
     expectFail(env.send([await initIx(env, env.admin, { treasury: cfgOwned })], [env.admin]), "InvalidTreasury");
   }
