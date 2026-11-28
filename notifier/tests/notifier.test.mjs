@@ -1,7 +1,7 @@
-for (const k of ["SUPABASE_URL", "SUPABASE_KEY", "TELEGRAM_TOKEN_FILE", "TELEGRAM_CHAT_ID", "TELEGRAM_UNIT_CHATS", "COCO_GATEWAY_URL", "COCO_GATEWAY_TOKEN", "COCO_DRIVER_ADDRESSES"]) delete process.env[k];
+for (const k of ["SUPABASE_URL", "SUPABASE_KEY", "SUPABASE_KEY_FILE", "TELEGRAM_TOKEN_FILE", "TELEGRAM_CHAT_ID", "TELEGRAM_UNIT_CHATS", "COCO_GATEWAY_URL", "COCO_GATEWAY_TOKEN", "COCO_DRIVER_ADDRESSES"]) delete process.env[k];
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { PROGRAM_ID, encodeEvent, unitPda, encodeAccount, unitNameHash, web3 } from "../../api/src/program-contract.mjs";
@@ -10,7 +10,7 @@ import { parseProgramLogs } from "../src/parse-logs.mjs";
 import { eventStore } from "../src/store.mjs";
 import { sseHub } from "../src/sse.mjs";
 import { createNotifier, unitNameResolver } from "../src/notifier.mjs";
-import { paymentsSink, supabaseSink, jsonlSink } from "../src/channels/payments-sink.mjs";
+import { paymentsSink, supabaseSink, supabaseKey, jsonlSink } from "../src/channels/payments-sink.mjs";
 import { telegramChannel } from "../src/channels/telegram.mjs";
 import { cocoChannel } from "../src/channels/coco.mjs";
 import { makeNotifierServer, resolveUnit } from "../server.mjs";
@@ -98,6 +98,19 @@ test("payments sink: Supabase upsert (ignore duplicates on sig,ix) when configur
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   await jsonlSink({ file: `${dir}/payments.jsonl` }).write({ signature: SIG, index: 0, fares: "1" });
   assert.equal(JSON.parse(readFileSync(`${dir}/payments.jsonl`, "utf8")).sig, SIG);
+});
+
+test("payments sink: server key from SUPABASE_KEY, else SUPABASE_KEY_FILE (trimmed); missing file = off, never throws", () => {
+  assert.equal(supabaseKey({}), "");
+  assert.equal(supabaseKey({ SUPABASE_KEY: " k1 " }), "k1");
+  assert.equal(supabaseKey({ SUPABASE_KEY_FILE: "/f" }, () => "k2\n"), "k2");
+  assert.equal(supabaseKey({ SUPABASE_KEY_FILE: "/nope" }, () => { throw new Error("ENOENT"); }), "");
+  const dir = mkdtempSync(`${tmpdir()}/pkey-`);
+  try {
+    writeFileSync(`${dir}/k`, "file_key\n", { mode: 0o600 });
+    assert.equal(supabaseKey({ SUPABASE_KEY_FILE: `${dir}/k` }), "file_key");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(supabaseSink({ url: "https://sb.example", key: supabaseKey({ SUPABASE_KEY_FILE: "/nope" }, () => { throw new Error("x"); }) }).status().enabled, false);
 });
 
 test("telegram: disabled without token file/chat; happy path posts sendMessage; token never in errors", async () => {

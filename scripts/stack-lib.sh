@@ -100,7 +100,13 @@ stack_services() {
     PASAJE_LIVE="$([ "$CLUSTER" = devnet ] && echo 1 || echo "${PASAJE_LIVE:-}")" \
     POLLAR_PUBLISHABLE_KEY="$(pollar_pub)" POLLAR_CHECKOUT_URL="${POLLAR_CHECKOUT_URL:-https://pasaje-sigma.vercel.app/?comprar=1}" \
     start api "$LOGS/api.log" node "$ROOT/api/server.mjs"
-  PASAJE_DATA_DIR="$PSJ_DATA/notifier" PORT=8791 start notifier "$LOGS/notifier.log" node "$ROOT/notifier/server.mjs"
+  # Supabase payments sink only on devnet and only when the owner's server key file exists (we pass the PATH; the
+  # notifier reads the value). No file = local JSONL as before.
+  local sb_key="${SUPABASE_KEY_FILE:-$HOME/.config/pasaje/supabase-server.key}" sb_env=()
+  if [ "$CLUSTER" = devnet ] && [ -s "$sb_key" ]; then
+    sb_env=(SUPABASE_URL="${SUPABASE_URL:-https://bmsbtwatvtdwnsbedpwo.supabase.co}" SUPABASE_KEY_FILE="$sb_key")
+  fi
+  PASAJE_DATA_DIR="$PSJ_DATA/notifier" PORT=8791 start notifier "$LOGS/notifier.log" env "${sb_env[@]}" node "$ROOT/notifier/server.mjs"
   PASAJE_SMS_DATA="$PSJ_DATA/sms" PASAJE_SMS_CONFIG="$PSJ_DATA/sms-cfg" PASAJE_API_URL=http://127.0.0.1:8790 AGG_MOCK=1 \
     PASAJE_SMS_ENROLL_TOKEN="$ENROLL_TOKEN" PORT=8792 start sms "$LOGS/sms.log" node "$ROOT/sms-gateway/server.mjs"
   # support bot: "¿cuántos pasajes me quedan?" -> GET {PASAJE_API}/pass/:owner; hand-offs to a local JSONL
