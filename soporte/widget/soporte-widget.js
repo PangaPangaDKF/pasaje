@@ -1,5 +1,5 @@
 /* Pasaje · burbuja de ayuda (vanilla JS, sin dependencias).
- * <script src=".../soporte-widget.js" data-api="http://localhost:8792"></script>
+ * <script src=".../soporte-widget.js" data-api="http://localhost:8793"></script>
  * Optional: data-owner="<dirección pública>" or window.PasajeSoporte.setOwner(addr) once the wallet connects.
  * The widget never asks for keys; it only sends {text, owner, session} to POST {api}/chat.
  */
@@ -7,7 +7,7 @@
   "use strict";
   if (window.PasajeSoporte) return;
   var script = document.currentScript || document.querySelector("script[data-api][src*='soporte-widget']");
-  var API = ((script && script.getAttribute("data-api")) || "http://localhost:8792").replace(/\/+$/, "");
+  var API = ((script && script.getAttribute("data-api")) || "http://localhost:8793").replace(/\/+$/, "");
   var owner = (script && script.getAttribute("data-owner")) || null;
   var session = (function () {
     try {
@@ -50,7 +50,24 @@
     var style = el("style"); style.textContent = css; document.head.appendChild(style);
     var root = el("div", "psj-b");
     var fab = el("button", "psj-fab", { type: "button", "aria-label": "Abrir ayuda de Pasaje", "aria-expanded": "false", "aria-controls": "psj-panel" });
-    fab.textContent = "💬";
+    // chat icon as inline SVG built with DOM calls (an emoji renders as a box on phones/browsers without emoji fonts)
+    function chatIcon() {
+      var NS = "http://www.w3.org/2000/svg";
+      var svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "28"); svg.setAttribute("height", "28");
+      svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "2.2");
+      svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true");
+      var path = document.createElementNS(NS, "path");
+      path.setAttribute("d", "M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z");
+      svg.appendChild(path);
+      return svg;
+    }
+    function setFab(open) {
+      fab.textContent = "";
+      if (open) { fab.textContent = "×"; return; }
+      if (typeof document.createElementNS === "function") fab.appendChild(chatIcon()); else fab.textContent = "?"; // no SVG support: plain glyph
+    }
+    setFab(false);
     var panel = el("section", "psj-panel", { id: "psj-panel", role: "dialog", "aria-label": "Ayuda de Pasaje", "aria-modal": "false" });
     var head = el("div", "psj-head");
     var title = el("span"); title.textContent = "Ayuda Pasaje";
@@ -76,7 +93,7 @@
     function setOpen(open) {
       panel.setAttribute("data-open", open ? "1" : "0");
       fab.setAttribute("aria-expanded", open ? "true" : "false");
-      fab.textContent = open ? "×" : "💬";
+      setFab(open);
       if (open) {
         if (!greeted) { greeted = true; add("bot", "¡Epa! 👋 Soy el asistente de Pasaje. Pregúntame lo que quieras. Nunca te voy a pedir tu clave, tu frase secreta ni tu PIN."); }
         setTimeout(function () { input.focus(); }, 0);

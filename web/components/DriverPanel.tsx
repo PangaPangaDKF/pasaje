@@ -12,8 +12,8 @@ import { useApiHealth, useNotifierHealth, isSimulated } from "./useHealth";
 import { StatusBanners } from "./StatusBanners";
 import { SoporteBubble } from "./SoporteBubble";
 import { Scanner } from "./Scanner";
-import { parseQrPayload } from "@/lib/offline";
-import { unitSlug } from "@/lib/unit";
+import { normalizeUnit, parseQrPayload } from "@/lib/offline";
+import { clusterLabel } from "@/lib/format";
 
 type Live = "connecting" | "live" | "reconnecting";
 
@@ -150,22 +150,30 @@ export function DriverPanel({ unitName }: { unitName: string }) {
     setAlerts({ on: true, perm });
   }
 
-  /** Rider's signed offline QR -> POST /offline/redeem (the API verifies the rider signature, co-signs, submits). */
+  /** Rider's signed offline QR -> POST /driver/relay-qr (the API verifies the rider signature, co-signs, submits). */
   function onPayload(raw: string): string | null {
     const p = parseQrPayload(raw);
     if (!p) return "Ese QR no es un pago sin internet de Pasaje.";
-    if (p.unit !== unitSlug(unit?.name ?? unitName)) return `Ese pago es para otra unidad (${p.unit}).`;
+    let mine = "";
+    try {
+      mine = normalizeUnit(unit?.name ?? unitName);
+    } catch {
+      /* display-only name */
+    }
+    if (p.unit !== mine) return `Ese pago es para otra unidad (${p.unit}).`;
     setScan(false);
     setRedeem({ s: "working" });
     pasajeApi(API_BASE)
-      .offlineRedeem(raw.trim())
+      .relayQr(raw.trim())
       .then((r) => {
-        if (!r.ok) throw new Error(r.status || "no confirmado");
-        setRedeem({ s: "ok", text: r.simulated ? "Pago sin internet cobrado (modo demo, simulado)." : "Pago sin internet cobrado y confirmado en Solana." });
-        if (r.signature) {
+        if (!r.ok) throw new Error("no confirmado");
+        const left = r.fares_left ? ` Al pasajero le quedan ${r.fares_left}.` : "";
+        setRedeem({ s: "ok", text: r.duplicate ? "Ese pago ya estaba cobrado (no se cobró dos veces)." : `Pago sin internet cobrado y confirmado en Solana.${left}` });
+        // the green card itself arrives from the notifier (chain event); add it now in case the stream is slow
+        if (r.signature && !r.duplicate) {
           const card = toFareCard(
-            { key: `${r.signature}:0`, signature: r.signature, unit: unit?.unit ?? "", unit_name: r.unit_name ?? unit?.name ?? unitName, fares: 1, rider: `${p.owner.slice(0, 4)}…${p.owner.slice(-4)}`, confirmed_at: new Date().toISOString() },
-            { simulated: simRef.current || r.simulated === true },
+            { key: `${r.signature}:0`, signature: r.signature, unit: unit?.unit ?? "", unit_name: unit?.name ?? unitName, fares: 1, rider: `${p.owner.slice(0, 4)}…${p.owner.slice(-4)}`, confirmed_at: new Date().toISOString() },
+            { simulated: simRef.current },
           );
           setCards((cur) => {
             const next = addCard(cur, card);
@@ -232,7 +240,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
                 pasajero <b>{c.alias}</b>
                 {c.amountUsdc ? ` · ${c.amountUsdc} USDC` : ""}
               </p>
-              <p className="fare__ok">{c.verified && chainOk ? c.verifiedText : apiHealth.state === "up" ? "Simulado · modo demo (no es una transacción real)" : "Sin verificar: no hay conexión con la API"}</p>
+              <p className="fare__ok">{c.verified && chainOk ? `${c.verifiedText} · ${clusterLabel(apiHealth.state === "up" ? apiHealth.data.cluster : "")}` : apiHealth.state === "up" ? "Simulado · modo demo (no es una transacción real)" : "Sin verificar: no hay conexión con la API"}</p>
             </article>
           ))
         )}

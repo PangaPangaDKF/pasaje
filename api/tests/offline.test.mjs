@@ -146,3 +146,15 @@ test("coordinator: setup needs a pass with fares", async () => {
   await assert.rejects(off.setup(setupAuth(web3.Keypair.generate())), (e) => e.code === "NO_PASS");
   await assert.rejects(off.setup({ owner: "nope" }), (e) => e.code === "BAD_OWNER");
 });
+
+test("setup / slots tell the phone where to send the SMS (PASAJE_SMS_NUMBER) and what it costs; unset = no number (honest)", async () => {
+  const a = offlineRig();
+  const withSms = createOffline({ reader: a.reader, relayer: a.relayer, nowS: () => NOW, smsNumber: "2525", smsCostBs: "25,00" });
+  const st = await withSms.setup(setupAuth(rider));
+  assert.equal(st.sms_number, "2525");
+  assert.equal(st.sms_cost_bs, "25,00");
+  assert.equal((await withSms.slots(a.owner)).sms_number, "2525");
+  const b = offlineRig();
+  const without = createOffline({ reader: b.reader, relayer: b.relayer, nowS: () => NOW, smsNumber: "" });
+  assert.equal("sms_number" in (await without.setup(setupAuth(rider))), false);
+});

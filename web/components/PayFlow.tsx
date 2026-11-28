@@ -5,7 +5,7 @@ import Link from "next/link";
 import { API_BASE } from "@/lib/config";
 import { pasajeApi, type UnitInfo } from "@/lib/api";
 import { messageFor, PasajeError } from "@/lib/errors";
-import { explorerTx, pasajesText } from "@/lib/format";
+import { clusterLabel, explorerTx, pasajesText, shortAddr } from "@/lib/format";
 import { useSigner } from "./useSigner";
 import { usePass } from "./usePass";
 import { useApiHealth, isSimulated } from "./useHealth";
@@ -53,7 +53,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
         const signed = await signer.signTx(intent.tx);
         setSt({ s: "working", label: "Enviando a Solana…" });
         const r = await api.submit(signed);
-        setSt({ s: "done", unitName: intent.unit_name, faresAfter: intent.fares_after, sig: r.signature, simulated: r.simulated, reference: r.reference ?? intent.ref });
+        setSt({ s: "done", unitName: intent.unit_name, faresAfter: intent.fares_after, sig: r.signature, simulated: r.simulated, reference: r.reference ?? intent.reference ?? intent.ref });
       }
       // The API caches account reads ~5 s: re-read after that so the balance shown is the chain's, not our guess.
       setTimeout(() => void refresh(), 6000);
@@ -87,6 +87,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
   }, [ref]);
 
   const simulated = isSimulated(health);
+  const cluster = health.state === "up" ? health.data.cluster : "";
 
   if (st.s === "done") {
     const left = pass && Number(pass.fares) <= Number(st.faresAfter) ? pass.fares : st.faresAfter;
@@ -100,7 +101,10 @@ export function PayFlow({ unitName }: { unitName: string }) {
           {st.simulated ? (
             <p className="note note--demo">Modo demo: transacción simulada, no va a devnet{st.sig ? ` · tx local ${st.sig.slice(0, 8)}…` : ""}</p>
           ) : st.sig ? (
-            <a className="link" href={explorerTx(st.sig)} target="_blank" rel="noreferrer">Ver en el explorador (devnet) ↗</a>
+            <>
+              <p className="muted small mono" data-testid="tx-signature" title={st.sig}>tx {shortAddr(st.sig)} · {clusterLabel(cluster)}</p>
+              <a className="link" href={explorerTx(st.sig, cluster)} target="_blank" rel="noreferrer">Ver en el explorador ({clusterLabel(cluster)}) ↗</a>
+            </>
           ) : (
             <p className="note note--warn">El relayer no devolvió la firma de la transacción.</p>
           )}
@@ -126,7 +130,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
     <main className="page">
       <header className="topbar">
         <Link href="/" className="brand">Pasaje</Link>
-        <span className="chip">devnet</span>
+        <span className="chip">{clusterLabel(cluster)}</span>
       </header>
       <StatusBanners api={health} />
 

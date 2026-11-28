@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto";
 import {
   web3, KIND, MAX_FARES_PER_PAYMENT, FAREPASS_SPACE, normalizeUnitName, unitPda, farePassPda, configPda, rateFeedPda, ataOf,
-  decodeAccount, ownerToBytes32, kindOf, payFareIx, payFareEvmIx, buyPackIx, secp256k1VerifyIx, evmFareMessage, ContractError,
+  decodeAccount, accountDiscriminator, PROGRAM_ID, ownerToBytes32, kindOf, payFareIx, payFareEvmIx, buyPackIx, secp256k1VerifyIx, evmFareMessage, ContractError,
 } from "./program-contract.mjs";
 import { parseSignature65, recoverPersonalSigner } from "./evm.mjs";
 import { formatUsdc, quotePack, PricingError } from "./pricing.mjs";
@@ -55,6 +55,27 @@ export function createIntentService({ reader, relayer, nowS = () => Math.floor(D
     if (!u) throw new ApiError("UNIT_NOT_FOUND", 404, `no existe la unidad "${normalized}"`);
     return { unit: pda.toBase58(), normalized_name: normalized, name: u.name, route: u.route, driver: u.driver,
       driver_token: u.driver_token, active: u.active, fares_collected: u.fares_collected.toString() };
+  }
+
+  /** GET /units: every registered unit (the "Elegir unidad" list; the phone also caches it for offline fares). */
+  let unitsMemo = null;
+  async function listUnits() {
+    if (!reader.programAccounts) throw new ApiError("NOT_SUPPORTED", 501, "this chain reader cannot list units");
+    if (unitsMemo && Date.now() - unitsMemo.at < 3000) return unitsMemo.body;
+    const rows = await reader.programAccounts(PROGRAM_ID.toBase58(), accountDiscriminator("Unit"));
+    const units = [];
+    for (const { pubkey, data } of rows) {
+      let u;
+      try { u = decodeAccount("Unit", data); } catch { continue; }
+      let normalized;
+      try { normalized = normalizeUnitName(u.name); } catch { continue; }
+      units.push({ unit: pubkey, name: u.name, normalized_name: normalized, route: u.route, active: u.active, driver_token: u.driver_token,
+        fares_collected: u.fares_collected.toString() });
+    }
+    units.sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+    const body = { units };
+    unitsMemo = { at: Date.now(), body };
+    return body;
   }
 
   async function passInfo(owner, kind = kindOf(owner)) {
@@ -255,5 +276,5 @@ export function createIntentService({ reader, relayer, nowS = () => Math.floor(D
     return { reference, found: !!signature, paid: !!onchain && !onchain.err, signature, onchain, intent: rec && { unit: rec.unit, fares: rec.fares, created: rec.created } };
   }
 
-  return { unitInfo, passInfo, quote, plansInfo, buyIntent, payIntent, payEvm, submitSolana, payStatus, _evmIntents: evmIntents, _payRefs: payRefs };
+  return { unitInfo, listUnits, passInfo, quote, plansInfo, buyIntent, payIntent, payEvm, submitSolana, payStatus, _evmIntents: evmIntents, _payRefs: payRefs };
 }

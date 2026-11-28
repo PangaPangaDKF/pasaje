@@ -64,3 +64,15 @@ test("HTTP: provider webhook over the wire with Pasaje-Signature", async () => {
     });
   } finally { delete process.env.PROVIDER_WEBHOOK_SECRET; }
 });
+
+test("HTTP: GET /units lists every registered unit with its driver_token (picker + offline cache)", () => withServer(async (base) => {
+  const r = await fetch(`${base}/units`);
+  assert.equal(r.status, 200);
+  const { units } = await r.json();
+  assert.deepEqual(units.map((u) => [u.name, u.active]), [["Unidad 9", false], ["Unidad 14", true]].sort((a, b) => a[0].localeCompare(b[0], "es", { numeric: true })));
+  for (const u of units) {
+    assert.match(u.unit, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+    assert.match(u.driver_token, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+    assert.equal(u.route, "Petare–Chacao");
+  }
+}));

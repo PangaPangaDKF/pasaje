@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Local validator init for the Pasaje demo (localnet only). Run by scripts/local-demo.sh after the validator is up.
 // Keys (mode 600, never printed): $PSJ_KEYS/{admin,relayer,driver,rider,operator}.json — admin = program upgrade authority.
-// Writes $PSJ_DATA/local.json with PUBLIC addresses only.
+// Writes $PSJ_DATA/local.json with PUBLIC addresses only. Exits 0 without changes if Config already exists (demo-up
+// keeps the chain between runs) unless PSJ_FORCE_INIT=1.
 // Pricing (PROMPT_MAESTRO "PRICING DECISION"): reference rate 1.000,00 Bs/USDC; launch plan 5 USDC = 25 fares
 // = 200,00 Bs per fare. The program prices a fare as fare_bs / rate and has no plan discount, so Config.fare_bs_cents
 // holds the PLAN value per fare (200,00 Bs -> 0,20 USDC exact); the street fare (230 Bs) is shown off-chain (STREET_FARE_BS).
@@ -21,7 +22,8 @@ const [admin, relayer, driver, rider, operator] = ["admin", "relayer", "driver",
 
 const FARE_BS_CENTS = 20_000; // 200,00 Bs = plan value per fare (5 USDC / 25 fares at 1.000 Bs/USDC)
 const RATE_E4 = 10_000_000n; // 1.000,0000 Bs per USDC
-const UNIT = "14", ROUTE = "Petare–Chacao";
+// "Unidad 14": the driver QR is /pagar/14 and the web maps a digits-only slug to "Unidad <n>" (web/lib/unit.ts).
+const UNIT = "Unidad 14", ROUTE = "Petare–Chacao";
 
 const conn = new Connection(RPC, "confirmed");
 const program = C.makeProgram(conn, new anchor.Wallet(admin));
@@ -34,6 +36,9 @@ const send = async (label, ixs, signers = [admin]) => {
 const transfer = (to, sol) => SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: to, lamports: Math.round(sol * 1e9) });
 
 console.log("[local-init] program", C.PROGRAM_ID.toBase58(), "programData", C.PROGRAM_DATA.toBase58());
+if (await conn.getAccountInfo(C.CONFIG)) {
+  if (process.env.PSJ_FORCE_INIT !== "1") { console.log("[local-init] Config already on chain: nothing to do"); process.exit(0); }
+}
 const pd = await conn.getAccountInfo(C.PROGRAM_DATA);
 if (!pd) throw new Error("ProgramData not found: start the validator with --upgradeable-program");
 const upgradeAuthority = new PublicKey(pd.data.subarray(13, 45));

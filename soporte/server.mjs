@@ -210,6 +210,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     rateLimit: { max: Number(env.SOPORTE_RATE_MAX || 30), windowMs: Number(env.SOPORTE_RATE_WINDOW_MS || 60_000) },
     trustProxy: env.TRUST_PROXY === "1",
   });
-  const port = Number(env.PORT || 8792);
+  const port = Number(env.PORT || 8793);
   server.listen(port, () => console.log(JSON.stringify({ event: "listening", port, pasaje_api: !!env.PASAJE_API, llm: !!cfg, admin: !!env.SOPORTE_ADMIN_TOKEN })));
 }

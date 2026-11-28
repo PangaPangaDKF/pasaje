@@ -52,6 +52,9 @@ test('gateway: PSJ from an enrolled number -> coordinator redeem -> reply with f
   assert.equal(r.reply, 'Pasaje pagado a Unidad 14. Te quedan 22. Pagos sin internet disponibles: 4.');
   assert.deepEqual(api.calls[0], { owner: OWNER, unit: '14', k: 1, signature: SIG });
   assert.ok(r.reply.length <= 160 && /^[\x20-\x7e]+$/.test(r.reply), 'GSM-7 safe, one SMS');
+  const { unitLabel } = await import('../src/gateway.mjs');
+  assert.equal(unitLabel('unidad 14'), 'Unidad 14', 'on-chain name "Unidad 14" is not doubled');
+  assert.equal(unitLabel('14'), 'Unidad 14');
   const s = await sms('SALDO');
   assert.equal(s.reply, 'Te quedan 21 pasajes. Pagos sin internet disponibles: 3.');
   // same carrier id twice -> no second redeem

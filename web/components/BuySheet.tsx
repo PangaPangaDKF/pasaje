@@ -8,7 +8,8 @@ import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/config";
 import { pasajeApi, type BuyOrder, type CocoOrder, type Rail } from "@/lib/api";
 import { PLANS, railChoices, DEFAULT_RAIL, COCO_RAIL } from "@/lib/plans";
-import { planSummary, explorerTx, formatUsdc } from "@/lib/format";
+import { planSummary, explorerTx, clusterLabel, shortAddr } from "@/lib/format";
+import { FAUCET_BASE } from "@/lib/config";
 import { messageFor, PasajeError } from "@/lib/errors";
 import { COCO_CHAINS, cocoBuyStatus, cocoErrorText, erc20TransferData, usdcExact } from "@/lib/coco";
 import type { Signer } from "./useSigner";
@@ -24,7 +25,31 @@ type Step =
 
 const fares = (o: Order) => (o.rail === "solana" ? o.o.fares : o.o.quote.fares);
 
-export function BuySheet({ signer, onClose, onBought }: { signer: Signer; onClose: () => void; onBought: () => void }) {
+/** Local chain only: the demo faucet gives the phone's wallet 10 test USDC (nothing like this exists on devnet). */
+function LocalFaucet({ owner }: { owner: string }) {
+  const [st, setSt] = useState<{ s: "idle" | "working" } | { s: "ok" | "error"; text: string }>({ s: "idle" });
+  async function ask() {
+    setSt({ s: "working" });
+    try {
+      const r = await fetch(`${FAUCET_BASE}/faucet`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ owner }) });
+      const j = (await r.json().catch(() => ({}))) as { usdc?: string; message?: string; error?: string };
+      if (!r.ok) throw new Error(j.message || j.error || `HTTP ${r.status}`);
+      setSt({ s: "ok", text: `Listo: tienes ${j.usdc ?? "10"} USDC de prueba (red local).` });
+    } catch (e) {
+      setSt({ s: "error", text: `No se pudo: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+  return (
+    <div className="faucet">
+      <button className="btn btn--ghost btn--block" type="button" disabled={st.s === "working"} onClick={ask}>
+        {st.s === "working" ? "Enviando…" : "Recibir 10 USDC de prueba (red local)"}
+      </button>
+      {st.s === "ok" || st.s === "error" ? <p className={`note ${st.s === "ok" ? "note--ok" : "note--bad"}`}>{st.text}</p> : null}
+    </div>
+  );
+}
+
+export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: Signer; cluster?: string; onClose: () => void; onBought: () => void }) {
   const [step, setStep] = useState<Step>({ s: "plans" });
   const [rails, setRails] = useState<Rail[] | null>(null);
   const [railsErr, setRailsErr] = useState<string | null>(null);
@@ -114,6 +139,7 @@ export function BuySheet({ signer, onClose, onBought }: { signer: Signer; onClos
               ))}
             </div>
             <p className="muted small">El monto exacto lo calcula Solana con la tasa del día y lo ves antes de firmar.</p>
+            {FAUCET_BASE && cluster === "localnet" && signer.kind !== "coco" && signer.publicKey ? <LocalFaucet owner={signer.publicKey} /> : null}
             {inCoco && !coco.ok && rails ? <p className="note note--warn">{coco.why}</p> : null}
             <h3 className="sheet__sub">Cómo pagas</h3>
             {railsErr ? <p className="note note--bad">{railsErr}</p> : null}
@@ -166,7 +192,10 @@ export function BuySheet({ signer, onClose, onBought }: { signer: Signer; onClos
             {step.simulated ? (
               <p className="note note--demo">Modo demo: transacción simulada{step.sig ? ` (tx local ${step.sig.slice(0, 8)}…)` : ""}, no va a devnet.</p>
             ) : step.sig ? (
-              <a className="link" href={explorerTx(step.sig)} target="_blank" rel="noreferrer">Ver en el explorador (devnet) ↗</a>
+              <>
+                <p className="muted small mono" data-testid="tx-signature" title={step.sig}>tx {shortAddr(step.sig)} · {clusterLabel(cluster)}</p>
+                <a className="link" href={explorerTx(step.sig, cluster)} target="_blank" rel="noreferrer">Ver en el explorador ({clusterLabel(cluster)}) ↗</a>
+              </>
             ) : null}
             <button className="btn btn--primary btn--block" type="button" onClick={onClose}>Listo</button>
           </div>

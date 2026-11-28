@@ -16,6 +16,7 @@ const DATA = process.env.PSJ_DATA || "/mnt/wsl/trabajo/psj-data";
 const API = process.env.API_URL || "http://127.0.0.1:8790";
 const NOTIFIER = process.env.NOTIFIER_URL || "http://127.0.0.1:8791";
 const SMS = process.env.SMS_URL || "http://127.0.0.1:8792";
+const SOPORTE = process.env.SOPORTE_URL || "http://127.0.0.1:8793";
 const RPC = process.env.RPC_URL || "http://127.0.0.1:8899";
 const APP_URL = process.env.APP_URL || "http://localhost:3000";
 const PHONE = "+584121234567";
@@ -119,8 +120,11 @@ await step("1 buy plan 5 USDC -> 25 fares", async () => {
 });
 
 await step("2 pay 1 fare by the unit QR URL (0 SOL) + driver SSE", async () => {
-  const qrUrl = `${APP_URL}/pagar/${encodeURIComponent(local.unit)}`;
-  const unitName = decodeURIComponent(new URL(qrUrl).pathname.split("/").pop());
+  // the printed driver QR: /pagar/14 -> "Unidad 14" (web/lib/unit.ts unitFromSlug: digits-only slug = "Unidad <n>")
+  const slug = local.unit.toLowerCase().replace(/^unidad /, "").replace(/ /g, "-");
+  const qrUrl = `${APP_URL}/pagar/${encodeURIComponent(slug)}`;
+  const last = decodeURIComponent(new URL(qrUrl).pathname.split("/").pop());
+  const unitName = /^[0-9]+[a-z]?$/.test(last) ? `Unidad ${last.toUpperCase()}` : last.replace(/-/g, " ");
   unitCache = await get(`${API}/units/${encodeURIComponent(unitName)}`);
   const from = driver.count;
   const it = await post(`${API}/pay/intent`, { unit: unitName, owner, fares: 1 });
@@ -221,6 +225,16 @@ await step("6 SALDO by SMS (fares + offline slots)", async () => {
   expect(/^Te quedan 22 pasajes\. Pagos sin internet disponibles: 3\.$/.test(mo.reply ?? ""), `reply "${mo.reply}"`);
   const billing = await get(`${SMS}/billing`, { authorization: enrollBearer });
   return { saw: mo.reply, provider_messages: billing.records.length, pasaje_bs_float: (billing.pasaje_bs_float_cents / 100).toFixed(2) };
+});
+
+await step("7 support bot reads the real fare count (soporte /chat -> API /pass)", async () => {
+  const p = await passOf(owner);
+  const r = await post(`${SOPORTE}/chat`, { text: "¿cuántos pasajes me quedan?", owner, session: randomBytes(8).toString("hex") });
+  expect(r.intent === "consultar_pasajes", `intent ${r.intent}`);
+  expect(new RegExp(`\\b${p.fares}\\s+pasajes?\\b`).test(r.reply ?? ""), `reply "${r.reply}" does not carry the chain count ${p.fares}`);
+  const h = await post(`${SOPORTE}/chat`, { text: "quiero hablar con una persona", owner, session: randomBytes(8).toString("hex") });
+  expect(h.handoff === true, "hand-off not triggered");
+  return { saw: r.reply, chain_fares: p.fares, handoff: "logged to JSONL" };
 });
 
 driver.close();

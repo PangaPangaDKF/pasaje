@@ -4,6 +4,9 @@
 el gas), la API, el notificador del chofer y la pasarela SMS con un agregador simulado. Después un script hace la demo
 de verdad (transacciones reales en el validador local) y imprime PASS/FAIL con tiempos. Devnet se activa cuando haya SOL.
 
+> **Product in one command (owner):** `flock /tmp/hack-heavy.lock scripts/demo-up.sh` — stack + built web, stays up
+> until Ctrl+C. See `PRODUCTO.md`. The section below is the automated proof (`local-demo.sh`).
+
 ## How to run
 
 ```bash
@@ -25,10 +28,17 @@ logs `/mnt/wsl/trabajo/psj-data` (wiped each run). Every process is started by t
 | api | 8790 | `RELAYER_URL`, `RELAYER_ADMIN_TOKEN`, `CLUSTER=localnet`, `API_CACHE_MS=0` |
 | notifier | 8791 | `RPC_URL`, `WS_URL` → `onLogs(program, "confirmed")` → SSE `/driver/:unit/stream` |
 | sms-gateway | 8792 | `PASAJE_API_URL`, `AGG_MOCK=1` (mock aggregator ON; off by default) |
+| soporte | 8793 | `PASAJE_API` (getPass = API `GET /pass/:owner`), `SOPORTE_HANDOFF_FILE=$PSJ_DATA/soporte/handoffs.jsonl` |
+| faucet (demo-up only) | 8794 | `scripts/local-faucet.mjs`: 10 test USDC of the LOCAL mint to the browser wallet; refuses non-localhost RPC |
+| web (demo-up only) | 3000 | `next start` of a build with `NEXT_PUBLIC_PASAJE_{API,NOTIFIER,SOPORTE,FAUCET}=/psj/…`; `next.config.ts` rewrites `/psj/*` to the ports above (SSE: `compress:false`, long proxy timeout) |
+
+Both scripts share `scripts/stack-lib.sh`. `local-demo.sh` uses `psj-data` + `psj-ledger` and wipes them every run;
+`demo-up.sh` uses `psj-demo-data` + `psj-demo-ledger` and keeps them (`--fresh` wipes; `local-init.mjs` exits 0 when
+Config already exists). The SMS enroll token is written to `$PSJ_DATA/enroll.token` (mode 600) for `scripts/sms-mock.mjs`.
 
 `scripts/local-init.mjs` (admin = upgrade authority): local 6-decimal USDC-like mint, `init_config(cluster "localnet",
 fee 1 %)`, `set_rate 1.000,00 Bs/USDC`, gas pool + relayer allowlisted + funded, rail operator (Coco USDC deposits),
-unit **"14" · Petare–Chacao** approved by admin, rider with 10 test USDC and **0 SOL**.
+unit **"Unidad 14" · Petare–Chacao** approved by admin (the driver QR `/pagar/14` maps a digits-only slug to "Unidad 14"), rider with 10 test USDC and **0 SOL**.
 
 **Pricing (PROMPT_MAESTRO "PRICING DECISION"):** the program prices a fare as `fare_bs / rate` and has no plan discount,
 so `Config.fare_bs_cents = 20 000` (200,00 Bs = the launch plan value per fare) with rate 1.000,00 Bs/USDC →
@@ -46,12 +56,24 @@ shown off-chain (`STREET_FARE_BS`). Driver gets 0,198 USDC per fare (1 % fee to 
 | 4b | Replayed SMS | a second delivery (new provider id) hits the redeem idempotency: no second charge | "Ese pago … ya estaba registrado. No se cobro de nuevo." |
 | 5 | OFFLINE signed QR via the driver's page → "te quedan 22" | `POST /driver/relay-qr {payload}` (143-char QR); a QR signed by another key → 401 | **driver SSE 164 ms** after the scan |
 | 6 | `SALDO` by SMS | enrolled number only; reads chain + coordinator | "Te quedan 22 pasajes. Pagos sin internet disponibles: 3." (tariff 15,00 Bs) |
+| 7 | Support bot | soporte `/chat` "¿cuántos pasajes me quedan?" with the rider's public address → `GET /pass` → reply carries the chain count; "quiero hablar con una persona" → hand-off appended to the JSONL | "Te quedan 22 pasajes · pagos sin internet: 3" (run 2026-11-28 lane/e2e: ALL PASS, SSE 177–437 ms) |
 
 Step 3 uses a **separate EVM-owned pass** (the program keys passes by owner kind: a Coco address cannot spend a Solana
 key's pass). So the Solana rider goes 25 → 24 → 23 → 22 and the Coco pass 25 → 24; the brief's "23 / 22 / 21"
 sequence is not possible with two owner kinds. Results JSON: `/mnt/wsl/trabajo/psj-data/demo-results.json`.
 
 ## Endpoints added / changed
+
+lane/e2e (2026-11-28): API `GET /units` (every registered unit from `getProgramAccounts` with the Unit discriminator:
+name, route, active, **driver_token** — the phone caches it to build offline fares); `/offline/setup` and
+`/offline/slots` add `sms_number` / `sms_cost_bs` when `PASAJE_SMS_NUMBER` / `PASAJE_SMS_COST_BS` are set (demo: 2525,
+25,00 Bs); solana-direct rail label says "red local" on localnet. Web: talks only to these real endpoints (`/plans`
+quote via `/buy/intent`, `/pay/intent`, `/pay/submit`, `/pay/status/:reference` mapped from `{paid, onchain}`,
+`/offline/setup` with the signed challenge, `/units`, `/driver/relay-qr`); `web/lib/offline.ts` now builds the
+**byte-identical v0 message** of `api/src/offline-builder.mjs` (test `web/tests/offline-parity.test.mjs`: 200 random
+inputs + the server verifies the phone's signature + identical SMS/QR strings); the simulated `web/scripts/demo-stack.mjs`
+was removed (stale against program 0.2: `Config.mint_decimals`; the real stack replaces it). Labels show the API's
+cluster ("red local"), explorer links use Solana Explorer custom-RPC mode on localnet.
 
 API (`api/server.mjs`): `GET /plans`, `POST /buy/intent`, `GET /pay/status/:reference`, `POST /offline/setup`,
 `GET /offline/slots/:owner`, `POST /offline/redeem`, `POST /driver/relay-qr`; `GET /pass/:owner` adds `offline_slots`;
@@ -81,7 +103,8 @@ Demo re-run 2026-11-28: ALL PASS (step 4 now also checks that an anonymous setup
 
 ## Tests (exit codes)
 
-`api` 53/53 · `relayer` 18/18 (incl. ~2 000-case fuzz) · `sms-gateway` 89/89 · `notifier` 10/10 · local demo exit 0.
+`api` 55/55 · `relayer` 18/18 (incl. ~2 000-case fuzz) · `sms-gateway` 89/89 · `notifier` 10/10 · `soporte` 38/38 ·
+`web` 52/52 + `tsc` 0 · `anchor` (LiteSVM) 32/32 · local demo exit 0 (lane/e2e, 2026-11-28).
 Run: `cd <svc> && node --test tests/*.test.mjs`.
 
 ## Switch to devnet
@@ -102,5 +125,5 @@ Run: `cd <svc> && node --test tests/*.test.mjs`.
    needs one online refresh (`GET /offline/slots`).
 3. Coordinator and relayer stores are JSON files (single instance). Supabase write of provider commissions is coded
    but not exercised against a live project.
-4. Not done here: web pages (web lane), Telegram/Coco notifier channels live. The cross-vendor review of the relayer
+4. Not done here: Telegram/Coco notifier channels live. (Web pages: done in lane/e2e, browser-tested at 390 px.) The cross-vendor review of the relayer
    nonce rule and offline coordinator is done and fixed (`OFFLINE_SECURITY.md`).

@@ -155,7 +155,7 @@ export function Scanner({ onClose, onUnit, onPayload, units, hint = "Escanea el 
             >
               <label htmlFor="psj-code">¿Sin cámara? Pega el código del pasajero</label>
               <div className="row">
-                <input id="psj-code" className="input" inputMode="text" value={manual} onChange={(e) => setManual(e.target.value)} placeholder="PSJ1|…" autoComplete="off" spellCheck={false} />
+                <input id="psj-code" className="input" inputMode="text" value={manual} onChange={(e) => setManual(e.target.value)} placeholder="PSJ1.…" autoComplete="off" spellCheck={false} />
                 <button className="btn btn--primary" type="submit">Seguir</button>
               </div>
             </form>

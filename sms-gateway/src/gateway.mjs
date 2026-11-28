@@ -51,6 +51,9 @@ export const REPLIES = T;
 
 const E = (code, extra = {}) => Object.assign(new Error(code), extra);
 
+/** "14" -> "Unidad 14"; "unidad 14" (the on-chain name already says it) -> "Unidad 14"; "ruta este" -> "Unidad ruta este". */
+export const unitLabel = (u) => { const t = String(u ?? '').trim(); return /^unidad\b/i.test(t) ? `Unidad${t.slice(6)}` : `Unidad ${t}`; };
+
 export function createGateway({ store, executor, outbox, notifier, api = null, log = () => {}, clock = () => Math.floor(Date.now() / 1000), config = {} }) {
   const cfg = { ...DEFAULTS, ...config };
   const db = () => store.db;
@@ -189,7 +192,7 @@ export function createGateway({ store, executor, outbox, notifier, api = null, l
       const r = await api.redeem({ owner: link.owner, unit: p.unit, k: p.k, signature: p.signature });
       log('fare.paid.offline', { unit: r.unit, k: p.k, signature: r.signature, duplicate: !!r.duplicate });
       if (r.duplicate) return { status: 'duplicate', reply: T.offDup(`Unidad ${p.unit}`, r.fares_left ?? '?'), signature: r.signature };
-      return { status: 'paid', reply: T.offPaid(`Unidad ${p.unit}`, r.fares_left ?? '?', r.offline_slots ?? '?'), signature: r.signature, explorer: r.explorer };
+      return { status: 'paid', reply: T.offPaid(unitLabel(p.unit), r.fares_left ?? '?', r.offline_slots ?? '?'), signature: r.signature, explorer: r.explorer };
     } catch (e) {
       log('fare.offline.failed', { error: e.code });
       const reply = e.code === 'BAD_SIGNATURE' ? T.offBadSig : e.code === 'SLOT_USED' || e.code === 'NONCE_USED' ? T.offUsed

@@ -18,6 +18,7 @@ import { HomeMenu } from "./HomeMenu";
 import { SoporteBubble } from "./SoporteBubble";
 import { offlineCountText } from "@/lib/offline";
 import { consultaText, homeLabel, type HomeAction } from "@/lib/home";
+import { clusterLabel } from "@/lib/format";
 
 function Screen({ id, onClose, children }: { id: HomeAction; onClose: () => void; children: React.ReactNode }) {
   const title = homeLabel(id);
@@ -71,7 +72,7 @@ export function RiderHome() {
     <main className="page">
       <header className="topbar">
         <span className="brand">Pasaje</span>
-        <span className={`chip ${offline ? "chip--off" : ""}`}>{offline ? "sin internet" : "devnet"}</span>
+        <span className={`chip ${offline ? "chip--off" : ""}`}>{offline ? "sin internet" : clusterLabel(health.state === "up" ? health.data.cluster : "")}</span>
       </header>
       {offline ? (
         <div className="banners">
@@ -108,7 +109,6 @@ export function RiderHome() {
             <>
               <BalanceCard pass={pass} loading={loading} error={offline ? null : error} stale={stale} onRefresh={refresh} />
               {consultaText(pass?.fares, k) ? <p className="consult" aria-live="polite">{consultaText(pass?.fares, k)}</p> : null}
-              {signer.kind === "device" && off.kit?.simulated ? <p className="muted small center">Pagos sin internet preparados con el servidor en modo demo.</p> : null}
               <div className="foot">
                 <ConnectWallet compact />
               </div>
@@ -165,7 +165,7 @@ export function RiderHome() {
       {/* 5. Comprar plan: 5 USDC = 25 pasajes (Coco USDC inside Coco Wallet). */}
       {screen === "comprar" ? (
         signer.publicKey && !offline ? (
-          <BuySheet signer={signer} onClose={() => { close(); void refresh(); }} onBought={() => setTimeout(() => void refresh(), 6000)} />
+          <BuySheet signer={signer} cluster={health.state === "up" ? health.data.cluster : ""} onClose={() => { close(); void refresh(); }} onBought={() => setTimeout(() => void refresh(), 6000)} />
         ) : (
           <Screen id="comprar" onClose={close}>
             {offline ? <p className="note note--warn">Para comprar un plan necesitas internet.</p> : <NeedWallet />}

@@ -11,11 +11,11 @@ one (12/24-word seed, 64-hex key, 0x key, 88-char base58, `id.json` byte array, 
 ```bash
 cd soporte
 node --test test/*.test.mjs          # 38 tests, read by exit code
-PASAJE_API=http://localhost:8790 SOPORTE_ADMIN_TOKEN=<random> PORT=8792 node server.mjs
+PASAJE_API=http://localhost:8790 SOPORTE_ADMIN_TOKEN=<random> PORT=8793 node server.mjs
 ```
 | Env | Default | What |
 |---|---|---|
-| `PORT` | 8792 | HTTP port |
+| `PORT` | 8793 | HTTP port |
 | `PASAJE_API` | unset | base URL of the Pasaje API; "¿cuántos pasajes me quedan?" calls `GET {PASAJE_API}/pass/:owner`. Unset = the bot says it cannot read the fares right now (it never invents a number) |
 | `SOPORTE_ADMIN_TOKEN` | unset | enables `/admin/*` (human takeover). Unset = admin endpoints answer 503 |
 | `SOPORTE_HANDOFF_FILE` | `soporte/data/handoffs.jsonl` | redacted hand-off queue (git-ignored) |
@@ -75,7 +75,7 @@ The knowledge base is in `kb/*.md`, one `## question` per entry. Its facts come 
 
 ## Embed the widget (rider and driver pages)
 ```html
-<script src="http://localhost:8792-or-your-cdn/soporte-widget.js" data-api="http://localhost:8792"></script>
+<script src="http://localhost:8793-or-your-cdn/soporte-widget.js" data-api="http://localhost:8793"></script>
 <script>
   // once the wallet connects (optional: lets "¿cuántos pasajes me quedan?" read the chain)
   window.PasajeSoporte.setOwner(publicKeyBase58OrCocoAddress);
@@ -95,9 +95,9 @@ To try it locally, run `node server.mjs`, then open `widget/demo.html` in a brow
    summary `{intent, text, owner: "7xKX…gAsU", session, at}`, appends it to `SOPORTE_HANDOFF_FILE`, and POSTs it to
    `SOPORTE_HANDOFF_WEBHOOK` if that is set. Point the webhook at n8n or a Telegram relay to alert the team group.
 2. The person sees the open chats with
-   `curl -H "Authorization: Bearer $SOPORTE_ADMIN_TOKEN" localhost:8792/admin/handoffs`.
+   `curl -H "Authorization: Bearer $SOPORTE_ADMIN_TOKEN" localhost:8793/admin/handoffs`.
 3. The person answers with
-   `curl -X POST -H "Authorization: Bearer $SOPORTE_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"session":"<id>","text":"Hola, soy Ana del equipo…"}' localhost:8792/admin/reply`.
+   `curl -X POST -H "Authorization: Bearer $SOPORTE_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"session":"<id>","text":"Hola, soy Ana del equipo…"}' localhost:8793/admin/reply`.
    The widget polls `/chat/inbox` every 5 s and shows the message as **Equipo**. While a person has the chat, the bot
    does not answer; it only replies "Ya le pasé tu mensaje a la persona del equipo". Secrets are still refused and are
    never forwarded.

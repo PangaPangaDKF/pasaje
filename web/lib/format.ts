@@ -47,6 +47,19 @@ export function shortAddr(a: string): string {
   return a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
 }
 
-export function explorerTx(sig: string): string {
-  return `https://explorer.solana.com/tx/${encodeURIComponent(sig)}?cluster=devnet`;
+/** Human label of the cluster the API reports (GET /health .cluster): never claim devnet when it is the local chain. */
+export function clusterLabel(cluster: string | undefined | null): string {
+  const c = String(cluster ?? "").toLowerCase();
+  if (c === "localnet" || c === "local") return "red local";
+  if (c === "devnet") return "devnet";
+  if (c === "mainnet" || c === "mainnet-beta") return "mainnet";
+  return c || "…";
+}
+
+/** Explorer link for a tx on the API's cluster. Local chain: Solana Explorer's custom-RPC mode (works on the PC running it). */
+export function explorerTx(sig: string, cluster = "devnet", localRpc = "http://127.0.0.1:8899"): string {
+  const s = encodeURIComponent(sig);
+  const c = String(cluster).toLowerCase();
+  if (c === "localnet" || c === "local") return `https://explorer.solana.com/tx/${s}?cluster=custom&customUrl=${encodeURIComponent(localRpc)}`;
+  return `https://explorer.solana.com/tx/${s}?cluster=${c === "mainnet" ? "mainnet-beta" : "devnet"}`;
 }
