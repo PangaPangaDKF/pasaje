@@ -188,3 +188,8 @@ Driver page: unit QR, live green "Pasaje recibido" cards, scan offline QR. No ot
 - STYLE: the app identity is a BUS + a PHONE PAYING (icon, splash, hero). Solana colors (purple #9945FF → green
   #14F195 gradients on black), Seeker-app look: AMOLED black, big rounded buttons, bold type, high contrast, haptics on
   mobile. Same identity on web, Coco mini-app and the native app.
+- UPDATE (owner, efficiency): build NOW with the local adapters that already work (JSONL fallback in notifier, sms billing,
+  soporte hand-offs); connect SUPABASE CLOUD (free tier, zero local resources) at the END for delivery: `npm i -D supabase`
+  only to push migrations (`supabase db push`) to the owner's project; optional pgvector for the bot's knowledge.
+  No local Supabase Docker stack. Firecrawl = optional knowledge ingestion for the support bot (fare announcements,
+  routes, FAQ pages → soporte/kb) when Firecrawl Local is installed; it does not answer messages.
