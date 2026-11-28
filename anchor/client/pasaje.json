@@ -1,0 +1,3292 @@
+{
+  "address": "27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn",
+  "metadata": {
+    "name": "pasaje",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Pasaje: bus fares for Venezuela (fare passes, Solana + EVM/Coco owners, SMS delegate, gas pool)"
+  },
+  "instructions": [
+    {
+      "name": "accept_admin",
+      "docs": [
+        "The proposed admin accepts and becomes the admin."
+      ],
+      "discriminator": [
+        112,
+        42,
+        45,
+        90,
+        116,
+        181,
+        13,
+        170
+      ],
+      "accounts": [
+        {
+          "name": "new_admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "allow_rate_jump",
+      "docs": [
+        "Admin arms a one-shot override: the next set_rate may move more than 25 %."
+      ],
+      "discriminator": [
+        159,
+        161,
+        60,
+        118,
+        95,
+        173,
+        133,
+        21
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "rate_feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "buy_pack",
+      "docs": [
+        "Any Solana signer buys `fares` for a pass (its own or a gift). Price per fare is fixed",
+        "now from the BCV rate: ceil(fare_bs / rate) in token units; a stale rate is refused."
+      ],
+      "discriminator": [
+        151,
+        46,
+        141,
+        93,
+        174,
+        5,
+        49,
+        173
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "rate_feed",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pass",
+          "writable": true
+        },
+        {
+          "name": "payer_token",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "owner",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "fares",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "credit_pack",
+      "docs": [
+        "An allowlisted rail operator credits fares, moving the backing USDC from ITS OWN token",
+        "account in this same instruction (no unbacked credit). `rail_ref` = off-chain reference."
+      ],
+      "discriminator": [
+        239,
+        183,
+        158,
+        192,
+        215,
+        82,
+        150,
+        172
+      ],
+      "accounts": [
+        {
+          "name": "operator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "rate_feed",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pass",
+          "writable": true
+        },
+        {
+          "name": "operator_token",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "receipt",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  105,
+                  108,
+                  95,
+                  114,
+                  101,
+                  102
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "operator"
+              },
+              {
+                "kind": "arg",
+                "path": "rail_ref"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "owner",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "fares",
+          "type": "u32"
+        },
+        {
+          "name": "rail_ref",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "fund_gas_pool",
+      "discriminator": [
+        73,
+        79,
+        183,
+        131,
+        76,
+        99,
+        151,
+        49
+      ],
+      "accounts": [
+        {
+          "name": "funder",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "gas_pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "init_config",
+      "docs": [
+        "Creates Config, RateFeed and the program vault (token account owned by the Config PDA)."
+      ],
+      "discriminator": [
+        23,
+        235,
+        115,
+        232,
+        168,
+        96,
+        1,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "rate_feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury",
+          "docs": [
+            "Never the vault nor any token account the Config PDA controls (fees would be trapped)."
+          ]
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "program",
+          "docs": [
+            "Only the program's upgrade authority may initialise (no front-running after deploy)."
+          ],
+          "address": "27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn"
+        },
+        {
+          "name": "program_data"
+        }
+      ],
+      "args": [
+        {
+          "name": "fare_bs_cents",
+          "type": "u64"
+        },
+        {
+          "name": "fee_bps",
+          "type": "u16"
+        },
+        {
+          "name": "rate_authority",
+          "type": "pubkey"
+        },
+        {
+          "name": "max_rate_age_s",
+          "type": "i64"
+        },
+        {
+          "name": "cluster",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "init_gas_pool",
+      "discriminator": [
+        145,
+        132,
+        232,
+        54,
+        5,
+        102,
+        228,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "gas_pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "daily_cap_lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "pay_fare",
+      "docs": [
+        "Kind-0 pass: the owner signs."
+      ],
+      "discriminator": [
+        28,
+        195,
+        92,
+        77,
+        99,
+        252,
+        143,
+        125
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pass",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  97,
+                  114,
+                  101,
+                  112,
+                  97,
+                  115,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "unit.name_hash",
+                "account": "Unit"
+              }
+            ]
+          }
+        },
+        {
+          "name": "driver_token",
+          "writable": true
+        },
+        {
+          "name": "treasury",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "fares",
+          "type": "u8"
+        },
+        {
+          "name": "fare_ref",
+          "type": {
+            "array": [
+              "u8",
+              16
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "pay_fare_evm",
+      "docs": [
+        "Kind-1 (EVM) pass: needs a Secp256k1 precompile instruction RIGHT BEFORE this one that",
+        "verified a personal_sign by the pass EVM address over",
+        "\"PASAJE v1|<cluster>|<program>|<pass>|<unit>|<fares>|<nonce>|<expiry>\". Anyone may submit."
+      ],
+      "discriminator": [
+        208,
+        50,
+        93,
+        189,
+        91,
+        0,
+        163,
+        205
+      ],
+      "accounts": [
+        {
+          "name": "submitter",
+          "docs": [
+            "Relayer / fee payer: anyone. Funds only ever go to the unit driver and the treasury."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pass",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  97,
+                  114,
+                  101,
+                  112,
+                  97,
+                  115,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pass"
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "unit.name_hash",
+                "account": "Unit"
+              }
+            ]
+          }
+        },
+        {
+          "name": "driver_token",
+          "writable": true
+        },
+        {
+          "name": "treasury",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "fares",
+          "type": "u8"
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "expiry",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "reassign_unit",
+      "docs": [
+        "Admin reassigns a unit (squatted, sold, driver changed): new driver + payout, active flag."
+      ],
+      "discriminator": [
+        200,
+        62,
+        175,
+        82,
+        73,
+        60,
+        220,
+        61
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "unit.name_hash",
+                "account": "Unit"
+              }
+            ]
+          }
+        },
+        {
+          "name": "new_driver"
+        },
+        {
+          "name": "driver_token"
+        }
+      ],
+      "args": [
+        {
+          "name": "active",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "refill_relayer",
+      "docs": [
+        "A whitelisted relayer (the fee payer wallet; a PDA cannot pay fees) tops itself up."
+      ],
+      "discriminator": [
+        181,
+        16,
+        60,
+        182,
+        115,
+        255,
+        233,
+        40
+      ],
+      "accounts": [
+        {
+          "name": "relayer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "gas_pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "register_unit",
+      "docs": [
+        "A driver registers a bus unit, co-signed by the admin or an allowlisted unit registrar",
+        "(anti-squatting). PDA = [\"unit\", sha256(normalized name)]; the client passes that hash and",
+        "the program recomputes it (strict ASCII charset, trim, collapse spaces, lowercase)."
+      ],
+      "discriminator": [
+        230,
+        59,
+        96,
+        233,
+        244,
+        137,
+        202,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "driver",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "name_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "driver_token"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "approver",
+          "docs": [
+            "The admin or an allowlisted unit registrar co-signs (checked in the handler)."
+          ],
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "name_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "route",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "revoke_sms_delegate",
+      "docs": [
+        "Kind-0 owner, or the delegate itself, revokes the SMS delegate."
+      ],
+      "discriminator": [
+        182,
+        252,
+        77,
+        98,
+        147,
+        190,
+        80,
+        213
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "pass",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  97,
+                  114,
+                  101,
+                  112,
+                  97,
+                  115,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pass"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "set_rail_operators",
+      "docs": [
+        "Admin replaces the rail operators allowlist (Coco deposit adapter, Bs ramp, bridge...)."
+      ],
+      "discriminator": [
+        89,
+        192,
+        95,
+        220,
+        105,
+        142,
+        136,
+        2
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "operators",
+          "type": {
+            "vec": "pubkey"
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_rate",
+      "docs": [
+        "Rate authority publishes the BCV rate: bolivares per 1 USD, scaled by 10^4.",
+        "After the first rate: at least MIN_RATE_INTERVAL_S between updates, and a change of at most",
+        "+-25 % unless the admin armed a one-shot override (`allow_rate_jump`)."
+      ],
+      "discriminator": [
+        99,
+        58,
+        170,
+        238,
+        160,
+        120,
+        74,
+        11
+      ],
+      "accounts": [
+        {
+          "name": "rate_authority",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "rate_feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "bs_per_usd_e4",
+          "type": "u64"
+        },
+        {
+          "name": "source_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_rate_authority",
+      "docs": [
+        "Admin rotates the rate authority (lost or compromised oracle key)."
+      ],
+      "discriminator": [
+        167,
+        216,
+        211,
+        145,
+        187,
+        0,
+        248,
+        108
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "rate_authority",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_relayers",
+      "discriminator": [
+        66,
+        151,
+        246,
+        164,
+        214,
+        70,
+        78,
+        28
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "gas_pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "relayers",
+          "type": {
+            "vec": "pubkey"
+          }
+        },
+        {
+          "name": "daily_cap_lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "set_sms_delegate",
+      "docs": [
+        "Kind-0 owner sets the backend SMS delegate and its per-day fare cap."
+      ],
+      "discriminator": [
+        93,
+        183,
+        217,
+        172,
+        244,
+        202,
+        153,
+        242
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "pass",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  97,
+                  114,
+                  101,
+                  112,
+                  97,
+                  115,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "delegate",
+          "type": "pubkey"
+        },
+        {
+          "name": "max_fares_per_day",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "set_sms_delegate_evm",
+      "docs": [
+        "Kind-1 owner sets the delegate with a personal_sign over",
+        "\"PASAJE v1|<cluster>|<program>|<pass>|SMS|<delegate>|<max_fares_per_day>|<nonce>|<expiry>\".",
+        "Delegate = the all-zero key revokes (max must then be 0)."
+      ],
+      "discriminator": [
+        181,
+        80,
+        93,
+        181,
+        166,
+        70,
+        173,
+        149
+      ],
+      "accounts": [
+        {
+          "name": "submitter",
+          "signer": true
+        },
+        {
+          "name": "pass",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  97,
+                  114,
+                  101,
+                  112,
+                  97,
+                  115,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pass"
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "Read for the cluster tag of the signed message."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "delegate",
+          "type": "pubkey"
+        },
+        {
+          "name": "max_fares_per_day",
+          "type": "u32"
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "expiry",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "set_unit_active",
+      "discriminator": [
+        168,
+        242,
+        186,
+        228,
+        226,
+        178,
+        176,
+        3
+      ],
+      "accounts": [
+        {
+          "name": "driver",
+          "signer": true,
+          "relations": [
+            "unit"
+          ]
+        },
+        {
+          "name": "unit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "unit.name_hash",
+                "account": "Unit"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "active",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_unit_registrars",
+      "docs": [
+        "Admin replaces the unit registrars allowlist (bus cooperatives that approve units)."
+      ],
+      "discriminator": [
+        226,
+        214,
+        145,
+        13,
+        75,
+        56,
+        83,
+        33
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "registrars",
+          "type": {
+            "vec": "pubkey"
+          }
+        }
+      ]
+    },
+    {
+      "name": "sms_pay_fare",
+      "docs": [
+        "The pass's SMS delegate (backend) pays fares within the per-day cap."
+      ],
+      "discriminator": [
+        120,
+        110,
+        151,
+        144,
+        85,
+        116,
+        225,
+        247
+      ],
+      "accounts": [
+        {
+          "name": "delegate",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pass",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  97,
+                  114,
+                  101,
+                  112,
+                  97,
+                  115,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pass"
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "unit.name_hash",
+                "account": "Unit"
+              }
+            ]
+          }
+        },
+        {
+          "name": "driver_token",
+          "writable": true
+        },
+        {
+          "name": "treasury",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "fares",
+          "type": "u8"
+        },
+        {
+          "name": "fare_ref",
+          "type": {
+            "array": [
+              "u8",
+              16
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "transfer_admin",
+      "docs": [
+        "Admin proposes a new admin (two-step: the new admin must accept). Default key cancels."
+      ],
+      "discriminator": [
+        42,
+        242,
+        66,
+        106,
+        228,
+        10,
+        111,
+        156
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "new_admin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "update_config",
+      "docs": [
+        "Admin updates the fare (Bs cents), the fee, the max rate age and the treasury account."
+      ],
+      "discriminator": [
+        29,
+        158,
+        252,
+        191,
+        10,
+        83,
+        219,
+        99
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury",
+          "docs": [
+            "The vault's authority is the Config PDA, so this also excludes treasury == vault."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "fare_bs_cents",
+          "type": "u64"
+        },
+        {
+          "name": "fee_bps",
+          "type": "u16"
+        },
+        {
+          "name": "max_rate_age_s",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "update_unit_payout",
+      "docs": [
+        "Driver changes the token account that receives its fares."
+      ],
+      "discriminator": [
+        128,
+        48,
+        250,
+        106,
+        120,
+        98,
+        151,
+        171
+      ],
+      "accounts": [
+        {
+          "name": "driver",
+          "signer": true,
+          "relations": [
+            "unit"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "unit.name_hash",
+                "account": "Unit"
+              }
+            ]
+          }
+        },
+        {
+          "name": "driver_token"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
+    {
+      "name": "FarePass",
+      "discriminator": [
+        26,
+        233,
+        169,
+        255,
+        194,
+        235,
+        167,
+        78
+      ]
+    },
+    {
+      "name": "GasPool",
+      "discriminator": [
+        41,
+        29,
+        229,
+        57,
+        24,
+        152,
+        210,
+        34
+      ]
+    },
+    {
+      "name": "RailReceipt",
+      "discriminator": [
+        78,
+        174,
+        27,
+        83,
+        224,
+        69,
+        126,
+        35
+      ]
+    },
+    {
+      "name": "RateFeed",
+      "discriminator": [
+        192,
+        77,
+        209,
+        138,
+        50,
+        103,
+        37,
+        189
+      ]
+    },
+    {
+      "name": "Unit",
+      "discriminator": [
+        9,
+        229,
+        70,
+        148,
+        112,
+        136,
+        194,
+        16
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AdminChanged",
+      "discriminator": [
+        232,
+        34,
+        31,
+        226,
+        62,
+        18,
+        19,
+        114
+      ]
+    },
+    {
+      "name": "AdminProposed",
+      "discriminator": [
+        129,
+        249,
+        226,
+        227,
+        199,
+        82,
+        110,
+        243
+      ]
+    },
+    {
+      "name": "ConfigUpdated",
+      "discriminator": [
+        40,
+        241,
+        230,
+        122,
+        11,
+        19,
+        198,
+        194
+      ]
+    },
+    {
+      "name": "FarePaid",
+      "discriminator": [
+        15,
+        244,
+        58,
+        8,
+        110,
+        192,
+        48,
+        143
+      ]
+    },
+    {
+      "name": "GasFunded",
+      "discriminator": [
+        65,
+        38,
+        137,
+        46,
+        170,
+        207,
+        205,
+        73
+      ]
+    },
+    {
+      "name": "GasRefilled",
+      "discriminator": [
+        115,
+        147,
+        255,
+        178,
+        22,
+        102,
+        211,
+        193
+      ]
+    },
+    {
+      "name": "PackBought",
+      "discriminator": [
+        220,
+        208,
+        74,
+        75,
+        42,
+        144,
+        231,
+        69
+      ]
+    },
+    {
+      "name": "PackCredited",
+      "discriminator": [
+        18,
+        226,
+        5,
+        43,
+        136,
+        14,
+        107,
+        79
+      ]
+    },
+    {
+      "name": "RailOperatorsSet",
+      "discriminator": [
+        90,
+        3,
+        142,
+        144,
+        136,
+        98,
+        198,
+        78
+      ]
+    },
+    {
+      "name": "RateAuthoritySet",
+      "discriminator": [
+        7,
+        36,
+        156,
+        211,
+        255,
+        220,
+        221,
+        156
+      ]
+    },
+    {
+      "name": "RateJumpAllowed",
+      "discriminator": [
+        203,
+        61,
+        85,
+        238,
+        198,
+        37,
+        133,
+        250
+      ]
+    },
+    {
+      "name": "RateUpdated",
+      "discriminator": [
+        215,
+        212,
+        25,
+        235,
+        152,
+        203,
+        38,
+        205
+      ]
+    },
+    {
+      "name": "RelayersSet",
+      "discriminator": [
+        40,
+        48,
+        179,
+        1,
+        67,
+        129,
+        241,
+        201
+      ]
+    },
+    {
+      "name": "SmsDelegateRevoked",
+      "discriminator": [
+        63,
+        216,
+        232,
+        106,
+        34,
+        11,
+        38,
+        228
+      ]
+    },
+    {
+      "name": "SmsDelegateSet",
+      "discriminator": [
+        146,
+        145,
+        10,
+        152,
+        195,
+        5,
+        3,
+        28
+      ]
+    },
+    {
+      "name": "UnitActiveSet",
+      "discriminator": [
+        10,
+        234,
+        10,
+        141,
+        198,
+        149,
+        149,
+        44
+      ]
+    },
+    {
+      "name": "UnitPayoutUpdated",
+      "discriminator": [
+        61,
+        137,
+        232,
+        229,
+        192,
+        51,
+        67,
+        77
+      ]
+    },
+    {
+      "name": "UnitReassigned",
+      "discriminator": [
+        163,
+        103,
+        20,
+        7,
+        180,
+        37,
+        92,
+        247
+      ]
+    },
+    {
+      "name": "UnitRegistered",
+      "discriminator": [
+        244,
+        206,
+        176,
+        155,
+        89,
+        169,
+        15,
+        109
+      ]
+    },
+    {
+      "name": "UnitRegistrarsSet",
+      "discriminator": [
+        41,
+        24,
+        3,
+        89,
+        72,
+        65,
+        205,
+        252
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidParam",
+      "msg": "Invalid parameter"
+    },
+    {
+      "code": 6001,
+      "name": "Unauthorized",
+      "msg": "Signer is not authorized for this action"
+    },
+    {
+      "code": 6002,
+      "name": "FeeTooHigh",
+      "msg": "Fee is above the cap"
+    },
+    {
+      "code": 6003,
+      "name": "StaleRate",
+      "msg": "BCV rate is missing or too old"
+    },
+    {
+      "code": 6004,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidName",
+      "msg": "Unit name or route is empty or too long"
+    },
+    {
+      "code": 6006,
+      "name": "NameHashMismatch",
+      "msg": "name_hash is not sha256 of the normalized name"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidOwner",
+      "msg": "Invalid pass owner or kind"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidFareCount",
+      "msg": "Fare count is zero or above the cap"
+    },
+    {
+      "code": 6009,
+      "name": "NotRailOperator",
+      "msg": "Signer is not an allowlisted rail operator"
+    },
+    {
+      "code": 6010,
+      "name": "UnitInactive",
+      "msg": "Unit is not active"
+    },
+    {
+      "code": 6011,
+      "name": "NotEnoughFares",
+      "msg": "Not enough fares left on the pass"
+    },
+    {
+      "code": 6012,
+      "name": "WrongDriverAccount",
+      "msg": "Token account is not the unit driver payout account"
+    },
+    {
+      "code": 6013,
+      "name": "WrongTreasury",
+      "msg": "Token account is not the treasury"
+    },
+    {
+      "code": 6014,
+      "name": "WrongPassKind",
+      "msg": "Wrong pass kind for this instruction"
+    },
+    {
+      "code": 6015,
+      "name": "MissingSecp256k1Ix",
+      "msg": "Missing Secp256k1 precompile instruction right before this one"
+    },
+    {
+      "code": 6016,
+      "name": "BadSecp256k1Ix",
+      "msg": "Malformed Secp256k1 precompile instruction"
+    },
+    {
+      "code": 6017,
+      "name": "WrongEvmSigner",
+      "msg": "EVM signature is not from the pass owner"
+    },
+    {
+      "code": 6018,
+      "name": "EvmMessageMismatch",
+      "msg": "Signed EVM message does not match"
+    },
+    {
+      "code": 6019,
+      "name": "SignatureExpired",
+      "msg": "Signature expired"
+    },
+    {
+      "code": 6020,
+      "name": "BadNonce",
+      "msg": "Nonce does not match the pass nonce"
+    },
+    {
+      "code": 6021,
+      "name": "NotSmsDelegate",
+      "msg": "Signer is not the pass SMS delegate"
+    },
+    {
+      "code": 6022,
+      "name": "OverSmsDailyCap",
+      "msg": "Over the SMS delegate daily fare cap"
+    },
+    {
+      "code": 6023,
+      "name": "NotRelayer",
+      "msg": "Signer is not a whitelisted relayer"
+    },
+    {
+      "code": 6024,
+      "name": "OverDailyCap",
+      "msg": "Amount over the daily cap"
+    },
+    {
+      "code": 6025,
+      "name": "PoolEmpty",
+      "msg": "Gas pool has not enough lamports"
+    },
+    {
+      "code": 6026,
+      "name": "NotUnitRegistrar",
+      "msg": "Approver is not the admin or an allowlisted unit registrar"
+    },
+    {
+      "code": 6027,
+      "name": "RateTooSoon",
+      "msg": "Rate updated too recently"
+    },
+    {
+      "code": 6028,
+      "name": "RateJumpTooLarge",
+      "msg": "Rate change above 25 % without an admin override"
+    },
+    {
+      "code": 6029,
+      "name": "InvalidTreasury",
+      "msg": "Treasury cannot be the vault or a Config-owned token account"
+    },
+    {
+      "code": 6030,
+      "name": "NotPendingAdmin",
+      "msg": "Signer is not the pending admin"
+    },
+    {
+      "code": 6031,
+      "name": "CpiNotAllowed",
+      "msg": "EVM-authorised instructions must be top-level (no CPI)"
+    },
+    {
+      "code": 6032,
+      "name": "DuplicateFareRef",
+      "msg": "This SMS fare_ref was already paid"
+    },
+    {
+      "code": 6033,
+      "name": "InvalidCluster",
+      "msg": "Cluster tag must be 1-16 chars of [a-z0-9-]"
+    },
+    {
+      "code": 6034,
+      "name": "NotUpgradeAuthority",
+      "msg": "Signer is not the program upgrade authority"
+    }
+  ],
+  "types": [
+    {
+      "name": "AdminChanged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AdminProposed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pending_admin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Config",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "docs": [
+              "Stablecoin mint (devnet USDC in production config)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "mint_decimals",
+            "type": "u8"
+          },
+          {
+            "name": "fare_bs_cents",
+            "docs": [
+              "Fare in bolivares x100 (220.00 Bs = 22_000)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "rate_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "max_rate_age_s",
+            "type": "i64"
+          },
+          {
+            "name": "fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "treasury",
+            "docs": [
+              "Token account (of `mint`) that receives fees."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "rail_operators",
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "total_backing",
+            "docs": [
+              "Thin read-only liquidity view: tokens in the vault backing passes, fees paid out."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total_fees",
+            "type": "u64"
+          },
+          {
+            "name": "total_fares_sold",
+            "type": "u64"
+          },
+          {
+            "name": "total_fares_paid",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          },
+          {
+            "name": "unit_registrars",
+            "docs": [
+              "Allowlisted unit registrars (cooperatives) that may co-sign register_unit."
+            ],
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "pending_admin",
+            "docs": [
+              "Proposed admin (two-step transfer); default = none."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "cluster",
+            "docs": [
+              "Cluster tag bound into every EVM-signed message (cross-cluster replay protection)."
+            ],
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ConfigUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "fare_bs_cents",
+            "type": "u64"
+          },
+          {
+            "name": "fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_rate_age_s",
+            "type": "i64"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FarePaid",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "unit",
+            "type": "pubkey"
+          },
+          {
+            "name": "driver",
+            "type": "pubkey"
+          },
+          {
+            "name": "pass",
+            "type": "pubkey"
+          },
+          {
+            "name": "fares",
+            "type": "u8"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "driver_amount",
+            "type": "u64"
+          },
+          {
+            "name": "fee",
+            "type": "u64"
+          },
+          {
+            "name": "fares_remaining",
+            "type": "u64"
+          },
+          {
+            "name": "fare_ref",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "FarePass",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "kind",
+            "docs": [
+              "0 = Solana pubkey owner, 1 = EVM address owner (Coco)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "owner",
+            "docs": [
+              "Solana pubkey, or EVM address left-padded with 12 zero bytes."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "fares_remaining",
+            "type": "u64"
+          },
+          {
+            "name": "backing",
+            "docs": [
+              "Exact token units in the vault backing this pass's fares."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "price_per_fare",
+            "docs": [
+              "Price per fare of the latest pack (token units, fixed at purchase)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "rides_total",
+            "type": "u64"
+          },
+          {
+            "name": "nonce",
+            "docs": [
+              "Next expected EVM nonce (replay protection for kind-1 actions)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "sms_delegate",
+            "type": "pubkey"
+          },
+          {
+            "name": "sms_max_per_day",
+            "type": "u32"
+          },
+          {
+            "name": "sms_day_index",
+            "type": "i64"
+          },
+          {
+            "name": "sms_used_today",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "sms_recent_refs",
+            "docs": [
+              "Last SMS fare_refs (retry de-duplication) and the next slot to overwrite."
+            ],
+            "type": {
+              "array": [
+                {
+                  "array": [
+                    "u8",
+                    16
+                  ]
+                },
+                4
+              ]
+            }
+          },
+          {
+            "name": "sms_ref_cursor",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GasFunded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "funder",
+            "type": "pubkey"
+          },
+          {
+            "name": "lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GasPool",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "daily_cap_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "spent_today",
+            "type": "u64"
+          },
+          {
+            "name": "day_index",
+            "type": "i64"
+          },
+          {
+            "name": "relayers",
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GasRefilled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "relayer",
+            "type": "pubkey"
+          },
+          {
+            "name": "lamports",
+            "type": "u64"
+          },
+          {
+            "name": "spent_today",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PackBought",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pass",
+            "type": "pubkey"
+          },
+          {
+            "name": "payer",
+            "type": "pubkey"
+          },
+          {
+            "name": "kind",
+            "type": "u8"
+          },
+          {
+            "name": "owner",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "fares",
+            "type": "u32"
+          },
+          {
+            "name": "price_per_fare",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "rate_e4",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PackCredited",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pass",
+            "type": "pubkey"
+          },
+          {
+            "name": "operator",
+            "type": "pubkey"
+          },
+          {
+            "name": "kind",
+            "type": "u8"
+          },
+          {
+            "name": "owner",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "fares",
+            "type": "u32"
+          },
+          {
+            "name": "price_per_fare",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "rate_e4",
+            "type": "u64"
+          },
+          {
+            "name": "rail_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "RailOperatorsSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "operators",
+            "type": {
+              "vec": "pubkey"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "RailReceipt",
+      "docs": [
+        "Idempotency receipt of one rail deposit: [\"rail_ref\", operator, rail_ref]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RateAuthoritySet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "rate_authority",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RateFeed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bs_per_usd_e4",
+            "docs": [
+              "Bolivares per 1 USD x 10^4 (BCV official rate)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          },
+          {
+            "name": "source_hash",
+            "docs": [
+              "sha256 of the BCV page snapshot the oracle read."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "jump_allowed",
+            "docs": [
+              "One-shot admin override: the next set_rate may move more than MAX_RATE_JUMP_BPS."
+            ],
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RateJumpAllowed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RateUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bs_per_usd_e4",
+            "type": "u64"
+          },
+          {
+            "name": "source_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RelayersSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "relayers",
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "daily_cap_lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SmsDelegateRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pass",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SmsDelegateSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pass",
+            "type": "pubkey"
+          },
+          {
+            "name": "delegate",
+            "type": "pubkey"
+          },
+          {
+            "name": "max_fares_per_day",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Unit",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "driver",
+            "type": "pubkey"
+          },
+          {
+            "name": "driver_token",
+            "type": "pubkey"
+          },
+          {
+            "name": "name_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "route",
+            "type": "string"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "fares_collected",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnitActiveSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "unit",
+            "type": "pubkey"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnitPayoutUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "unit",
+            "type": "pubkey"
+          },
+          {
+            "name": "driver_token",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnitReassigned",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "unit",
+            "type": "pubkey"
+          },
+          {
+            "name": "driver",
+            "type": "pubkey"
+          },
+          {
+            "name": "driver_token",
+            "type": "pubkey"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnitRegistered",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "unit",
+            "type": "pubkey"
+          },
+          {
+            "name": "driver",
+            "type": "pubkey"
+          },
+          {
+            "name": "driver_token",
+            "type": "pubkey"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "route",
+            "type": "string"
+          },
+          {
+            "name": "approver",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnitRegistrarsSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "registrars",
+            "type": {
+              "vec": "pubkey"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
