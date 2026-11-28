@@ -1,6 +1,7 @@
 // Offline policy tests for inspectTransaction (pure: no network). One accept + refusals per sponsored schema,
 // the durable-nonce offline rule, the secp256k1 layout/adjacency rule, and a fuzz pass.
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import {
   Keypair, PublicKey, Connection, TransactionInstruction, TransactionMessage, VersionedTransaction, SystemProgram, ComputeBudgetProgram,
@@ -30,11 +31,11 @@ const evm32 = Buffer.concat([Buffer.alloc(12), Buffer.from(EVM.slice(2), "hex")]
 
 // Hand builders in IDL order (byte-identity with anchor/client is asserted in the first test).
 const payAcc = () => [m(CONFIG, false, true), null, m(unit, false, true), m(driverToken, false, true), m(treasury, false, true), m(VAULT, false, true), m(TOKEN_PROGRAM_ID, false, false)];
-const payFare = (owner = user.publicKey, { fares = 1, reference = null, keys = null } = {}) => {
+const payFare = (owner = user.publicKey, { fares = 1, reference = null, keys = null, ref = Buffer.alloc(16, 7) } = {}) => {
   const a = payAcc(); a[1] = m(farePassPda(0, owner.toBuffer()), false, true);
   const k = keys ?? [m(owner, true, false), ...a];
   if (reference) k.push(reference);
-  return pix("pay_fare", k, Buffer.from([fares]), Buffer.alloc(16, 7));
+  return pix("pay_fare", k, Buffer.from([fares]), ref);
 };
 const buyPack = (payer = user.publicKey, { fares = 25, kind = 0, owner = payer.toBuffer() } = {}) => pix("buy_pack", [
   m(payer, true, true), m(CONFIG, false, true), m(RATE, false, false), m(farePassPda(kind, Buffer.from(owner)), false, true),
@@ -155,7 +156,9 @@ test("sms_pay_fare: the SMS delegate is the user signer; fares capped", () => {
 });
 
 test("durable nonce: AdvanceNonceAccount only as ix 0, only on the relayer's nonce of THAT rider, then exactly one pay_fare", () => {
-  const info = ok(build([advance(), payFare()], { blockhash: BLOCKHASH }));
+  // offline fare_ref = sha256("pasaje-offline|" + nonce + "|" + nonce value)[0..16] (api/src/offline-builder.mjs)
+  const offRef = createHash("sha256").update(`pasaje-offline|${nonceAcc.toBase58()}|${BLOCKHASH}`).digest().subarray(0, 16);
+  const info = ok(build([advance(), payFare(user.publicKey, { ref: offRef })], { blockhash: BLOCKHASH }));
   assert.deepEqual(info.nonceFlow, { nonce: nonceAcc.toBase58(), owner: user.publicKey.toBase58(), value: BLOCKHASH });
   refused(build([advance(kp()), payFare()]), "NONCE"); // not a relayer nonce
   refused(build([advance(), payFare()]), "NONCE", { ...rules, nonceOwners: new Map() }); // offline disabled

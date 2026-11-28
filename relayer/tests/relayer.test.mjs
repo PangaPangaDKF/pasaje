@@ -1,6 +1,7 @@
 // relayer.mjs with a fake chain: nonce-value check for offline fares, rent sponsor guards, failure ban, circuit breaker,
 // offline slot setup (authority = relayer).
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { Keypair, NONCE_ACCOUNT_LENGTH, NonceAccount, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { createRelayer } from "../src/relayer.mjs";
@@ -10,7 +11,8 @@ import { PROGRAM_ID, CONFIG, VAULT, TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID, SYSVAR_
 const kp = () => Keypair.generate().publicKey;
 const m = (pubkey, isSigner, isWritable) => ({ pubkey, isSigner, isWritable });
 const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
-const payFare = (owner) => new TransactionInstruction({ programId: PROGRAM_ID, data: Buffer.concat([disc("pay_fare"), Buffer.from([1]), Buffer.alloc(16, 1)]), keys: [
+const offRef = (nonce, value) => createHash("sha256").update(`pasaje-offline|${nonce.toBase58()}|${value}`).digest().subarray(0, 16);
+const payFare = (owner, ref = Buffer.alloc(16, 1)) => new TransactionInstruction({ programId: PROGRAM_ID, data: Buffer.concat([disc("pay_fare"), Buffer.from([1]), ref]), keys: [
   m(owner, true, false), m(CONFIG, false, true), m(farePassPda(0, owner.toBuffer()), false, true), m(kp(), false, true), m(kp(), false, true),
   m(kp(), false, true), m(VAULT, false, true), m(TOKEN_PROGRAM_ID, false, false)] });
 const advance = (nonce, authority) => new TransactionInstruction({ programId: SYSTEM_PROGRAM_ID, data: u32(4),
@@ -55,17 +57,17 @@ test("offline fare: relayed only while the nonce account holds exactly the signe
   store.add(rider.publicKey.toBase58(), [nonce.toBase58()]);
   const chain = fakeChain();
   const value = kp().toBase58();
-  chain.accounts.set(nonce.toBase58(), { lamports: 1_447_680, data: nonceData(keypair.publicKey, value) });
+  chain.accounts.set(nonce.toBase58(), { lamports: 1_447_680, owner: SYSTEM_PROGRAM_ID, data: nonceData(keypair.publicKey, value) });
   assert.equal(parseNonce(chain.accounts.get(nonce.toBase58())).value, value);
   const r = createRelayer({ keypair, chain, nonces: store, rules: { passRentLamports: 1 } });
-  const out = await r.relay(build([advance(nonce, keypair.publicKey), payFare(rider.publicKey)], keypair.publicKey, value, [rider]), "1.1.1.1");
+  const out = await r.relay(build([advance(nonce, keypair.publicKey), payFare(rider.publicKey, offRef(nonce, value))], keypair.publicKey, value, [rider]), "1.1.1.1");
   assert.equal(out.signature, "sig1");
   // the nonce advanced on-chain -> the same signed bytes are refused (no retry of a consumed slot)
-  chain.accounts.set(nonce.toBase58(), { lamports: 1_447_680, data: nonceData(keypair.publicKey, kp().toBase58()) });
-  await assert.rejects(r.relay(build([advance(nonce, keypair.publicKey), payFare(rider.publicKey)], keypair.publicKey, value, [rider]), "1.1.1.1"), (e) => e.code === "NONCE_USED");
+  chain.accounts.set(nonce.toBase58(), { lamports: 1_447_680, owner: SYSTEM_PROGRAM_ID, data: nonceData(keypair.publicKey, kp().toBase58()) });
+  await assert.rejects(r.relay(build([advance(nonce, keypair.publicKey), payFare(rider.publicKey, offRef(nonce, value))], keypair.publicKey, value, [rider]), "1.1.1.1"), (e) => e.code === "NONCE_USED");
   // authority moved away from the relayer -> refused
-  chain.accounts.set(nonce.toBase58(), { lamports: 1_447_680, data: nonceData(kp(), value) });
-  await assert.rejects(r.relay(build([advance(nonce, keypair.publicKey), payFare(rider.publicKey)], keypair.publicKey, value, [rider]), "1.1.1.1"), (e) => e.code === "NONCE");
+  chain.accounts.set(nonce.toBase58(), { lamports: 1_447_680, owner: SYSTEM_PROGRAM_ID, data: nonceData(kp(), value) });
+  await assert.rejects(r.relay(build([advance(nonce, keypair.publicKey), payFare(rider.publicKey, offRef(nonce, value))], keypair.publicKey, value, [rider]), "1.1.1.1"), (e) => e.code === "NONCE");
 });
 
 test("failed simulations ban the user after 5; circuit breaker trips on a balance drop", async () => {
@@ -95,7 +97,7 @@ test("offline setup creates up to 5 relayer-authority nonce slots once per rider
     const tx = VersionedTransaction.deserialize(bytes);
     const keys = tx.message.staticAccountKeys;
     const created = keys.find((k, i) => i > 0 && i < tx.message.header.numRequiredSignatures);
-    chain.accounts.set(created.toBase58(), { lamports: 1, data: nonceData(keypair.publicKey, kp().toBase58()) });
+    chain.accounts.set(created.toBase58(), { lamports: 1, owner: SYSTEM_PROGRAM_ID, data: nonceData(keypair.publicKey, kp().toBase58()) });
     return "sig";
   };
   const r = createRelayer({ keypair, chain, nonces: store });

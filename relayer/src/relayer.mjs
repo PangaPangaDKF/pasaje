@@ -7,7 +7,7 @@ import { TransactionMessage, VersionedTransaction, PublicKey } from "@solana/web
 import { inspectTransaction, RelayError, DEFAULT_RULES } from "./validate.mjs";
 import { SlidingWindow, DailyBudget, CircuitBreaker, FailureBan } from "./limits.mjs";
 import { decodeGasPool, planRefill, refillRelayerIx } from "./gaspool.mjs";
-import { GAS_POOL, FARE_PASS_SIZE, PROGRAM_ID } from "./constants.mjs";
+import { GAS_POOL, FARE_PASS_SIZE, PROGRAM_ID, NONCE_ACCOUNT_SIZE } from "./constants.mjs";
 import { nonceStore as memoryNonceStore, setupNonces, readSlots, parseNonce } from "./nonces.mjs";
 
 export const DEFAULT_LIMITS = Object.freeze({
@@ -181,13 +181,14 @@ export function createRelayer({ keypair, chain, rules = DEFAULT_RULES, limits = 
   /** Offline slots: create up to K durable-nonce accounts for `owner` (authority = relayer). Budgeted like fees. */
   const setupDay = new SlidingWindow(limits.maxNonceSetupsPerDay ?? 50, 86_400_000, now);
   async function nonceSetup(owner, k) {
-    if (nonces.slots(owner).length < Math.min(k ?? 5, 5)) {
+    // budget + daily setup cap are charged INSIDE the per-owner lock, only for the slots actually missing
+    const charge = async (missing) => {
       if (!setupDay.take("setup")) throw new RelayError("OVER_BUDGET", "daily limit of offline setups reached", 503);
-      const cost = (await chain.rentExempt(80)) * Math.min(k ?? 5, 5);
+      const cost = (await chain.rentExempt(NONCE_ACCOUNT_SIZE)) * missing;
       if (!budget.canSpend(cost)) throw new RelayError("OVER_BUDGET", "relayer daily budget exhausted, try tomorrow", 503);
       budget.spend(cost);
-    }
-    try { return await setupNonces({ keypair, chain, store: nonces, owner, k }); }
+    };
+    try { return await setupNonces({ keypair, chain, store: nonces, owner, k, charge }); }
     catch (e) { if (e instanceof RelayError) throw e; throw new RelayError("NONCE_SETUP_FAILED", e.message, 502); }
   }
   const nonceSlots = (owner) => readSlots({ chain, store: nonces, owner, relayer: relayer.toBase58() });

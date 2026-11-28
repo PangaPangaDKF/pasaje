@@ -33,7 +33,7 @@ export function rpcChain(url) {
     getBalance: (pk) => c.getBalance(new PublicKey(pk), "confirmed"),
     getAccount: async (pk) => {
       const a = await c.getAccountInfo(new PublicKey(pk), "confirmed");
-      return a && { lamports: a.lamports, data: a.data };
+      return a && { lamports: a.lamports, owner: a.owner, data: a.data }; // owner: parseNonce requires the System program
     },
     rentExempt: (size) => c.getMinimumBalanceForRentExemption(size),
     latestBlockhash: async () => (await c.getLatestBlockhash("confirmed")).blockhash,

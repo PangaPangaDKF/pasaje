@@ -3,10 +3,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { web3, payFareIx, KIND, farePassPda, encodeAccount, ownerToBytes32 } from "../src/program-contract.mjs";
-import { buildOfflineFare, signOffline, verifyOffline, offlineFareRef, smsBody, qrPayload, parseQrPayload, b58encode, b58decode, normalizeUnit } from "../src/offline-builder.mjs";
+import { buildOfflineFare, signOffline, verifyOffline, offlineFareRef, smsBody, qrPayload, parseQrPayload, b58encode, b58decode, normalizeUnit, signSetup } from "../src/offline-builder.mjs";
 import { createOffline } from "../src/offline.mjs";
 import { inspectTransaction } from "../../relayer/src/validate.mjs";
-import { chain, fakeRelayer, RELAYER, DRIVER_TOKEN, TREASURY, PPF } from "./fixtures.mjs";
+import { chain, fakeRelayer, RELAYER, DRIVER_TOKEN, TREASURY, PPF, NOW } from "./fixtures.mjs";
 
 const rider = web3.Keypair.fromSeed(Buffer.alloc(32, 21));
 const nonceAccount = web3.Keypair.fromSeed(Buffer.alloc(32, 22)).publicKey.toBase58();
@@ -68,6 +68,15 @@ test("relayer validate.mjs accepts the builder's tx only with the slot registere
   assert.throws(() => inspectTransaction(wire, relayerPk, { nonceOwners: new Map() }), (e) => e.code === "NONCE");
 });
 
+function nonceData(authority, value) {
+  const b = Buffer.alloc(80);
+  b.writeUInt32LE(1, 0); b.writeUInt32LE(1, 4);
+  new web3.PublicKey(authority).toBuffer().copy(b, 8);
+  new web3.PublicKey(value).toBuffer().copy(b, 40);
+  return b;
+}
+const setupAuth = (kp, ts = NOW) => ({ owner: kp.publicKey.toBase58(), ts, proof: signSetup(kp.publicKey.toBase58(), ts, kp.secretKey) });
+
 /** Fake relayer with offline slots + a chain whose pass decrements on relay. */
 function offlineRig() {
   const r = chain({});
@@ -81,19 +90,22 @@ function offlineRig() {
   setPass(fares);
   const values = new Map([[0, nonceValue], [1, web3.Keypair.generate().publicKey.toBase58()]]);
   const slotList = () => [...values].map(([k, value]) => ({ k, address: k === 0 ? nonceAccount : web3.Keypair.fromSeed(Buffer.alloc(32, 30 + k)).publicKey.toBase58(), value }));
+  // live nonce accounts (authority = relayer): the coordinator reads the value right before co-signing
+  const writeNonces = () => { for (const s of slotList()) r.accounts.set(s.address, nonceData(RELAYER.publicKey, s.value)); };
+  writeNonces();
   const rel = fakeRelayer();
   rel.nonceSetup = async () => ({ created: 2, slots: slotList() });
   rel.nonceSlots = async () => slotList();
   const relay = rel.relay;
-  rel.relay = async (tx) => { const out = await relay(tx); fares -= 1n; setPass(fares); values.set(0, web3.Keypair.generate().publicKey.toBase58()); return out; };
+  rel.relay = async (tx) => { const out = await relay(tx); fares -= 1n; setPass(fares); values.set(0, web3.Keypair.generate().publicKey.toBase58()); writeNonces(); return out; };
   return { reader: r, relayer: rel, owner, values };
 }
 
 test("coordinator: setup -> slots -> redeem rebuilds the phone's exact bytes, relays once, idempotent, refuses forgeries", async () => {
   const { reader, relayer, owner } = offlineRig();
-  const off = createOffline({ reader, relayer });
+  const off = createOffline({ reader, relayer, nowS: () => NOW });
   await assert.rejects(off.redeem({ owner, unit: "14", k: 0, signature: "1".repeat(88) }), (e) => e.code === "BAD_SIGNATURE" || e.code === "NO_SLOT");
-  const st = await off.setup({ owner });
+  const st = await off.setup(setupAuth(rider));
   assert.equal(st.slots.length, 2);
   assert.equal(st.relayer, RELAYER.publicKey.toBase58());
   assert.equal(st.treasury, TREASURY.toBase58());
@@ -130,7 +142,7 @@ test("coordinator: setup -> slots -> redeem rebuilds the phone's exact bytes, re
 });
 
 test("coordinator: setup needs a pass with fares", async () => {
-  const off = createOffline({ reader: chain({}), relayer: fakeRelayer() });
-  await assert.rejects(off.setup({ owner: web3.Keypair.generate().publicKey.toBase58() }), (e) => e.code === "NO_PASS");
+  const off = createOffline({ reader: chain({}), relayer: fakeRelayer(), nowS: () => NOW });
+  await assert.rejects(off.setup(setupAuth(web3.Keypair.generate())), (e) => e.code === "NO_PASS");
   await assert.rejects(off.setup({ owner: "nope" }), (e) => e.code === "BAD_OWNER");
 });
