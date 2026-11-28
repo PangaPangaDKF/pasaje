@@ -1,0 +1,12 @@
+{
+  "name": "pasaje-notifier",
+  "private": true,
+  "type": "module",
+  "description": "Pasaje notifier: program logs -> idempotent store -> Supabase/JSONL + driver SSE/Telegram/Coco.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "comment": "No own dependencies: it imports ../api/src (program-contract, redact, hmac). Run `npm install` in ../api first."
+}
