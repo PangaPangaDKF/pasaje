@@ -1,5 +1,6 @@
 // The ONLY way the web talks to the chain: the Pasaje API and the notifier. No program instructions are built here.
 import { PasajeError } from "./errors.ts";
+import type { Rates, RateSub } from "./rate.ts";
 import type { Quote } from "./format.ts";
 import type { OfflineSlot } from "./offline.ts";
 import { unitListFrom, type UnitChoice } from "./units.ts";
@@ -197,5 +198,10 @@ export function pasajeApi(base: string, fetchImpl: FetchLike = fetch) {
     buyOrder: (owner: string, fares: number) => post<BuyOrder>("/rails/solana-direct/order", { owner, fares }),
     payIntent: (unit: string, owner: string, fares = 1) => post<PayIntent>("/pay/intent", { unit, owner, kind: 0, fares }),
     submit: (tx: string) => post<RelayResult>("/pay/submit", { tx }),
+    /** Live dollar (oficial BCV + mercado) and rate alerts (inbox polled by the page). */
+    rate: () => call<Rates>(base, "/rate", {}, fetchImpl),
+    rateAlert: (owner: string) => call<RateSub>(base, `/rate/alerts/${encodeURIComponent(owner)}`, {}, fetchImpl),
+    rateAlertOn: (owner: string, pct = 2) => post<RateSub>("/rate/alerts", { owner, pct, fuente: "mercado" }),
+    rateAlertOff: (owner: string) => post<{ off: boolean }>(`/rate/alerts/${encodeURIComponent(owner)}/off`, {}),
   };
 }

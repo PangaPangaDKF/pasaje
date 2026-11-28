@@ -18,6 +18,8 @@ import { SIGNATURE_HEADER } from "./src/hmac.mjs";
 import { logger } from "./src/redact.mjs";
 import { createOffline } from "./src/offline.mjs";
 import { parseQrPayload } from "./src/offline-builder.mjs";
+import { createRateService, defaultSources } from "./src/rate-feed.mjs";
+import { createAlertBook } from "./src/rate-alerts.mjs";
 
 export const MAX_BODY = 8192;
 const log = logger("pasaje-api");
@@ -34,7 +36,7 @@ async function readRaw(req) {
 }
 const parseJson = (raw) => { try { return JSON.parse(raw.toString("utf8") || "{}"); } catch { throw new ApiError("BAD_JSON", 400, "body is not JSON"); } };
 
-export function makeServer({ intents, rails, relayer, operator, offline }) {
+export function makeServer({ intents, rails, relayer, operator, offline, rate, alerts }) {
   const send = (res, status, body) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*",
       "access-control-allow-headers": `content-type, ${SIGNATURE_HEADER}`, "access-control-allow-methods": "GET, POST, OPTIONS" });
@@ -43,6 +45,11 @@ export function makeServer({ intents, rails, relayer, operator, offline }) {
   const routes = [
     ["GET", /^\/health$/, async () => ({ ok: true, program: PROGRAM_ID.toBase58(), cluster: process.env.CLUSTER || "devnet", relayer: relayer.status(), operator: operator.status(), rails: rails.list() })],
     ["GET", /^\/plans$/, async () => intents.plansInfo()],
+    // live Bs/USD (oficial BCV + mercado) and rate alerts: informational, never used for on-chain pricing
+    ["GET", /^\/rate$/, async () => rate.latest()],
+    ["POST", /^\/rate\/alerts$/, async (_m, raw) => { const b = parseJson(raw); return alerts.subscribe({ owner: b.owner, pct: b.pct ?? 2, fuente: b.fuente ?? "mercado" }, await rate.latest()); }],
+    ["GET", /^\/rate\/alerts\/([^/]+)$/, async (m) => { const s = alerts.get(decodeURIComponent(m[1])); if (!s) throw new ApiError("NO_ALERT", 404, "sin alerta de tasa"); return s; }],
+    ["POST", /^\/rate\/alerts\/([^/]+)\/off$/, async (m) => ({ off: alerts.unsubscribe(decodeURIComponent(m[1])) })],
     ["POST", /^\/buy\/intent$/, async (_m, raw) => intents.buyIntent(parseJson(raw))],
     ["GET", /^\/pay\/status\/([^/]+)$/, async (m) => intents.payStatus(decodeURIComponent(m[1]))],
     // OFFLINE (durable nonce + partial signing): setup K slots, read them, redeem an offline-signed fare
@@ -103,7 +110,7 @@ export function makeServer({ intents, rails, relayer, operator, offline }) {
   });
 }
 
-export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = null, live = process.env.PASAJE_LIVE === "1", send = null, dataDir = process.env.PASAJE_DATA_DIR || DEFAULT_DATA_DIR, nowS, verifyTx = null }) {
+export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = null, live = process.env.PASAJE_LIVE === "1", send = null, dataDir = process.env.PASAJE_DATA_DIR || DEFAULT_DATA_DIR, nowS, verifyTx = null, rateSources = undefined }) {
   const operator = createOperator({ keypair: operatorKeypair, reader, send, live, ledger: creditLedger(dataDir ? path.join(dataDir, "rail-credits.jsonl") : null) });
   const offline = createOffline({ reader, relayer, file: dataDir ? path.join(dataDir, "offline-slots.json") : null });
   const intents = createIntentService({ reader, relayer, offline, ...(nowS ? { nowS } : {}) });
@@ -114,7 +121,9 @@ export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = n
     bridgeProviderRail({ operator, ...(nowS ? { nowS } : {}) }),
     pollarRail({ reader, operator, verifyTx, nowS }),
   ]);
-  return { intents, rails, relayer, operator, offline };
+  const alerts = createAlertBook({ file: dataDir ? path.join(dataDir, "rate-alerts.json") : null });
+  const rate = createRateService({ sources: rateSources ?? defaultSources(), onUpdate: (r) => { const f = alerts.evaluate(r); if (f.length) log.info("rate alerts fired", f.length); } });
+  return { intents, rails, relayer, operator, offline, rate, alerts };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -128,6 +137,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     log.info(`program ${PROGRAM_ID.toBase58()} on :${port}; operator ${keypair.publicKey.toBase58()}${created ? " (new key)" : ""}; ${deps.operator.status().mode ?? "disabled"}`);
     for (const r of deps.rails.list()) log.info(`rail ${r.id}: ${r.enabled ? `enabled ${r.mode ?? ""}` : r.reason}`);
   });
+  // rate alerts: re-read every 10 min (PASAJE_RATE_FEED=0 turns it off, e.g. fully offline demos)
+  if (process.env.PASAJE_RATE_FEED !== "0") setInterval(() => deps.rate.latest().catch((e) => log.error("rate", e.message)), 600_000).unref();
   const coco = deps.rails.get("coco-usdc");
   setInterval(() => { if (coco.status().enabled) coco.poll().then((r) => r.credited.length && log.info("coco credits", r.credited.length)).catch((e) => log.error("coco poll", e.message)); }, 15_000).unref();
 }

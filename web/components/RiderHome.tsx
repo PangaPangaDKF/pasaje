@@ -16,6 +16,7 @@ import { Scanner } from "./Scanner";
 import { OfflinePanel, OfflinePay } from "./Offline";
 import { HomeMenu } from "./HomeMenu";
 import { SoporteBubble } from "./SoporteBubble";
+import { RateCard } from "./RateCard";
 import { offlineCountText } from "@/lib/offline";
 import { consultaText, homeLabel, type HomeAction } from "@/lib/home";
 import { clusterLabel } from "@/lib/format";
@@ -85,6 +86,7 @@ export function RiderHome() {
       )}
 
       <HomeMenu onPick={open} />
+      {online ? <RateCard owner={signer.publicKey ?? null} /> : null}
 
       {/* 1. Pagar pasaje: QR, or "Elegir unidad" when there is no camera / it fails. */}
       {screen === "pagar" ? (
