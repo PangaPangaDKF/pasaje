@@ -87,6 +87,9 @@ stack_validator() {
 
 stack_init() { node "$ROOT/scripts/local-init.mjs"; }
 
+# Pollar PUBLISHABLE testnet key only (never the secret or the PAT): from ~/.config/pollar/env, empty when absent
+pollar_pub() { local f="$HOME/.config/pollar/env"; [ -f "$f" ] && sed -n "s/^POLLAR_PUBLISHABLE_KEY=\(pub_testnet_[A-Za-z0-9]*\)$/\1/p" "$f" | head -1; }
+
 # stack_services [faucet]
 stack_services() {
   mkdir -p "$PSJ_DATA/soporte"
@@ -94,6 +97,8 @@ stack_services() {
     start relayer "$LOGS/relayer.log" node "$ROOT/relayer/server.mjs"
   RELAYER_URL=http://127.0.0.1:8787 RELAYER_ADMIN_TOKEN="$ADMIN_TOKEN" API_CACHE_MS="$([ "$CLUSTER" = devnet ] && echo 3000 || echo 0)" PASAJE_DATA_DIR="$PSJ_DATA/api" \
     PASAJE_OPERATOR_KEYPAIR="$PSJ_KEYS/operator.json" PASAJE_SMS_NUMBER="${PASAJE_SMS_NUMBER:-2525}" PASAJE_SMS_COST_BS="${PASAJE_SMS_COST_BS:-25,00}" PORT=8790 \
+    PASAJE_LIVE="$([ "$CLUSTER" = devnet ] && echo 1 || echo "${PASAJE_LIVE:-}")" \
+    POLLAR_PUBLISHABLE_KEY="$(pollar_pub)" POLLAR_CHECKOUT_URL="${POLLAR_CHECKOUT_URL:-https://pasaje-sigma.vercel.app/?comprar=1}" \
     start api "$LOGS/api.log" node "$ROOT/api/server.mjs"
   PASAJE_DATA_DIR="$PSJ_DATA/notifier" PORT=8791 start notifier "$LOGS/notifier.log" node "$ROOT/notifier/server.mjs"
   PASAJE_SMS_DATA="$PSJ_DATA/sms" PASAJE_SMS_CONFIG="$PSJ_DATA/sms-cfg" PASAJE_API_URL=http://127.0.0.1:8790 AGG_MOCK=1 \

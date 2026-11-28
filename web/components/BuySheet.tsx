@@ -13,6 +13,10 @@ import { FAUCET_BASE } from "@/lib/config";
 import { messageFor, PasajeError } from "@/lib/errors";
 import { COCO_CHAINS, cocoBuyStatus, cocoErrorText, erc20TransferData, usdcExact } from "@/lib/coco";
 import type { Signer } from "./useSigner";
+import dynamic from "next/dynamic";
+import { pollarEnabled } from "@/lib/pollar";
+
+const PollarBuy = dynamic(() => import("./PollarBuy"), { ssr: false, loading: () => <p className="muted small">Cargando Pollar…</p> });
 
 type Order = { rail: "solana"; o: BuyOrder } | { rail: "coco"; o: CocoOrder };
 type Step =
@@ -139,6 +143,12 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
               ))}
             </div>
             <p className="muted small">El monto exacto lo calcula Solana con la tasa del día y lo ves antes de firmar.</p>
+            {signer.kind === "device" && pollarEnabled() && signer.publicKey ? (
+              <>
+                <h3 className="sheet__sub">Sin billetera: entra con correo o Google</h3>
+                <PollarBuy owner={signer.publicKey} onDone={onBought} />
+              </>
+            ) : null}
             {FAUCET_BASE && cluster === "localnet" && signer.kind !== "coco" && signer.publicKey ? <LocalFaucet owner={signer.publicKey} /> : null}
             {inCoco && !coco.ok && rails ? <p className="note note--warn">{coco.why}</p> : null}
             <h3 className="sheet__sub">Cómo pagas</h3>

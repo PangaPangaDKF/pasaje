@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useSigner, useSignerCtx } from "./useSigner";
 import { shortAddr } from "@/lib/format";
+import { pollarEnabled } from "@/lib/pollar";
 import { DEVNET_STEPS, detectWalletEnv, walletBrowseLinks, type WalletEnv } from "@/lib/wallet-env";
 
 const WalletMultiButton = dynamic(() => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton), { ssr: false });
@@ -90,6 +91,11 @@ export function ConnectWallet({ compact = false }: { compact?: boolean }) {
           ) : null}
         </>
       )}
+      {pollarEnabled() ? (
+        <button className="btn btn--secondary btn--block" type="button" onClick={() => { enableDevice(); setTimeout(() => { window.location.href = "/?comprar=1"; }, 50); }}>
+          Entrar con correo o Google (sin instalar nada)
+        </button>
+      ) : null}
       <button className="btn btn--ghost btn--block" type="button" onClick={enableDevice}>
         Probar sin billetera (billetera de prueba en este teléfono)
       </button>
