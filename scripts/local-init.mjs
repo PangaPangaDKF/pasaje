@@ -16,7 +16,12 @@ import * as C from "../anchor/client/index.mjs";
 const KEYS = process.env.PSJ_KEYS || "/mnt/wsl/trabajo/psj-keys";
 const DATA = process.env.PSJ_DATA || "/mnt/wsl/trabajo/psj-data";
 const RPC = process.env.RPC_URL || "http://127.0.0.1:8899";
-if (!/127\.0\.0\.1|localhost/.test(RPC)) throw new Error("local-init runs on a LOCAL validator only");
+const CLUSTER = process.env.PSJ_CLUSTER === "devnet" ? "devnet" : "localnet";
+if (/mainnet/.test(RPC)) throw new Error("never mainnet");
+if (CLUSTER === "localnet" && !/127\.0\.0\.1|localhost/.test(RPC)) throw new Error("local-init runs on a LOCAL validator only (PSJ_CLUSTER=devnet for devnet)");
+if (CLUSTER === "devnet" && !/devnet/.test(RPC)) throw new Error("PSJ_CLUSTER=devnet needs a devnet RPC");
+// devnet: smaller SOL amounts (real devnet SOL from the owner wallet); localnet: the validator mints SOL to the admin
+const SOL = CLUSTER === "devnet" ? { relayer: 0.5, driver: 0.02, operator: 0.02, gas: 1_000_000_000 } : { relayer: 0.2, driver: 0.05, operator: 0.05, gas: 1_000_000_000 };
 const key = (n) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path.join(KEYS, `${n}.json`), "utf8"))));
 const [admin, relayer, driver, rider, operator] = ["admin", "relayer", "driver", "rider", "operator"].map(key);
 
@@ -44,16 +49,16 @@ if (!pd) throw new Error("ProgramData not found: start the validator with --upgr
 const upgradeAuthority = new PublicKey(pd.data.subarray(13, 45));
 if (!upgradeAuthority.equals(admin.publicKey)) throw new Error("upgrade authority is not the local admin");
 
-await send("fund relayer 0.2 SOL + driver 0.05 SOL + operator 0.05 SOL", [transfer(relayer.publicKey, 0.2), transfer(driver.publicKey, 0.05), transfer(operator.publicKey, 0.05)]);
+await send(`fund relayer ${SOL.relayer} SOL + driver ${SOL.driver} + operator ${SOL.operator}`, [transfer(relayer.publicKey, SOL.relayer), transfer(driver.publicKey, SOL.driver), transfer(operator.publicKey, SOL.operator)]);
 const mint = await createMint(conn, admin, admin.publicKey, null, 6);
-console.log("  ok mint (6 decimals, local USDC-like)", mint.toBase58());
+console.log(`  ok mint (6 decimals, TEST USDC on ${CLUSTER}, not Circle USDC)`, mint.toBase58());
 const treasury = (await getOrCreateAssociatedTokenAccount(conn, admin, mint, admin.publicKey)).address;
-await send("init_config (cluster localnet, fare 200,00 Bs plan value, fee 1 %)", [await b.initConfig(admin.publicKey, mint, treasury, {
-  fareBsCents: FARE_BS_CENTS, feeBps: 100, rateAuthority: admin.publicKey, maxRateAgeS: 86_400, cluster: "localnet",
+await send(`init_config (cluster ${CLUSTER}, fare 200,00 Bs plan value, fee 1 %)`, [await b.initConfig(admin.publicKey, mint, treasury, {
+  fareBsCents: FARE_BS_CENTS, feeBps: 100, rateAuthority: admin.publicKey, maxRateAgeS: CLUSTER === "devnet" ? 30 * 86_400 : 86_400, cluster: CLUSTER,
 })]);
 await send("set_rate 1.000,00 Bs/USDC", [await b.setRate(admin.publicKey, RATE_E4)]);
 await send("init_gas_pool + set_relayers + fund 1 SOL", [
-  await b.initGasPool(admin.publicKey, 500_000_000), await b.setRelayers(admin.publicKey, [relayer.publicKey], 500_000_000), await b.fundGasPool(admin.publicKey, 1_000_000_000),
+  await b.initGasPool(admin.publicKey, 500_000_000), await b.setRelayers(admin.publicKey, [relayer.publicKey], 500_000_000), await b.fundGasPool(admin.publicKey, SOL.gas),
 ]);
 await send("set_rail_operators [operator] (Coco USDC rail)", [await b.setRailOperators(admin.publicKey, [operator.publicKey])]);
 const driverToken = (await getOrCreateAssociatedTokenAccount(conn, admin, mint, driver.publicKey)).address;
@@ -68,7 +73,7 @@ console.log("  ok operator: 50 test USDC (backs Coco deposits)");
 const riderSol = await conn.getBalance(rider.publicKey);
 if (riderSol !== 0) throw new Error(`rider must hold 0 SOL (has ${riderSol})`);
 const out = {
-  rpc: RPC, cluster: "localnet", program: C.PROGRAM_ID.toBase58(), mint: mint.toBase58(), treasury: treasury.toBase58(),
+  rpc: RPC, cluster: CLUSTER, program: C.PROGRAM_ID.toBase58(), mint: mint.toBase58(), treasury: treasury.toBase58(),
   admin: admin.publicKey.toBase58(), relayer: relayer.publicKey.toBase58(), driver: driver.publicKey.toBase58(), driver_token: driverToken.toBase58(),
   rider: rider.publicKey.toBase58(), rider_token: riderToken.toBase58(), operator: operator.publicKey.toBase58(), operator_token: operatorToken.toBase58(),
   unit: UNIT, unit_pda: C.unitPda(UNIT).toBase58(), route: ROUTE, fare_bs_cents: FARE_BS_CENTS, rate_e4: RATE_E4.toString(),

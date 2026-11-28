@@ -12,7 +12,9 @@ import { getOrCreateAssociatedTokenAccount, mintTo, getAccount } from "@solana/s
 const KEYS = process.env.PSJ_KEYS || "/mnt/wsl/trabajo/psj-keys";
 const DATA = process.env.PSJ_DATA || "/mnt/wsl/trabajo/psj-data";
 const RPC = process.env.RPC_URL || "http://127.0.0.1:8899";
-if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(RPC)) { console.error("local-faucet: LOCAL validator only"); process.exit(2); }
+const CLUSTER = process.env.PSJ_CLUSTER === "devnet" ? "devnet" : "localnet";
+// TEST USDC only (our own mint): local validator, or devnet when PSJ_CLUSTER=devnet. Never mainnet.
+if (/mainnet/.test(RPC) || (CLUSTER === "localnet" && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(RPC)) || (CLUSTER === "devnet" && !/devnet/.test(RPC))) { console.error("local-faucet: local validator or devnet test mint only"); process.exit(2); }
 const DRIP = 10_000_000n; // 10 USDC (6 decimals)
 const admin = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path.join(KEYS, "admin.json"), "utf8"))));
 const mint = new PublicKey(JSON.parse(readFileSync(path.join(DATA, "local.json"), "utf8")).mint);
@@ -28,7 +30,7 @@ const usdc = (u) => (Number(u) / 1e6).toFixed(2).replace(".", ",");
 http.createServer(async (req, res) => {
   try {
     if (req.method === "OPTIONS") return send(res, 204, {});
-    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, cluster: "localnet", mint: mint.toBase58(), drip_usdc: usdc(DRIP) });
+    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, cluster: CLUSTER, mint: mint.toBase58(), drip_usdc: usdc(DRIP) });
     if (req.method !== "POST" || req.url !== "/faucet") return send(res, 404, { error: "NOT_FOUND" });
     let raw = "";
     for await (const c of req) { raw += c; if (raw.length > 1024) return send(res, 413, { error: "TOO_LARGE" }); }
@@ -50,4 +52,4 @@ http.createServer(async (req, res) => {
     console.error("faucet", e.message);
     return send(res, 500, { error: "INTERNAL", message: "no se pudo enviar" });
   }
-}).listen(Number(process.env.PORT || 8794), "127.0.0.1", () => console.log(`local-faucet :${process.env.PORT || 8794} (localnet, mint ${mint.toBase58()})`));
+}).listen(Number(process.env.PORT || 8794), "127.0.0.1", () => console.log(`local-faucet :${process.env.PORT || 8794} (${CLUSTER}, mint ${mint.toBase58()})`));

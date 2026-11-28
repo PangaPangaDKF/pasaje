@@ -57,7 +57,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const payments = paymentsSink({ file: path.join(dataDir, "payments.jsonl") });
   const channels = [telegramChannel(), cocoChannel()];
   const notifier = createNotifier({ programId: PROGRAM_ID.toBase58(), store, hub, payments, channels, unitName: unitNameResolver(rpcReader()) });
-  const source = rpcLogSource({ programId: PROGRAM_ID.toBase58() });
+  const source = rpcLogSource({ programId: PROGRAM_ID.toBase58(), onError: (e) => log.error("poll backstop", e.message) });
   source.subscribe((logs, slot) => notifier.handleLogs(logs, slot).catch((e) => log.error("handle", e.message)));
   const port = Number(process.env.PORT || 8791);
   makeNotifierServer({ hub, store, payments, channels }).listen(port, () => {

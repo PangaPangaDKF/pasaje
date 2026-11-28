@@ -6,14 +6,15 @@
 #   flock /tmp/hack-heavy.lock scripts/demo-up.sh            # start (keeps the chain + data of the last run)
 #   flock /tmp/hack-heavy.lock scripts/demo-up.sh --fresh    # new chain from zero (wipes psj-demo-ledger + psj-demo-data)
 #   flock /tmp/hack-heavy.lock scripts/demo-up.sh --tunnel   # + public https URL for a phone (cloudflared quick tunnel)
+#   ... --devnet   same stack against Solana DEVNET (program already deployed; test USDC mint; owner wallet = admin)
 #   ... --build                                              # force a new `next build`
 # The web proxies /psj/{api,notifier,soporte,faucet} to the local ports, so a phone needs ONE URL. Never commit a tunnel
 # URL. Only the SMS carrier and the Pago Móvil provider are simulated; every fare is a real transaction on the local chain.
 set -euo pipefail
-FRESH=0 TUNNEL=0 BUILD=0
+FRESH=0 TUNNEL=0 BUILD=0 DEVNET=0
 for a in "$@"; do
   case "$a" in
-    --fresh) FRESH=1 ;; --tunnel) TUNNEL=1 ;; --build) BUILD=1 ;;
+    --fresh) FRESH=1 ;; --tunnel) TUNNEL=1 ;; --build) BUILD=1 ;; --devnet) DEVNET=1 ;;
     -h|--help) sed -n 2,12p "$0"; exit 0 ;;
     *) echo "unknown option $a (see --help)"; exit 2 ;;
   esac
@@ -21,6 +22,11 @@ done
 WORK="${PSJ_WORK:-/mnt/wsl/trabajo}"
 export PSJ_DATA="$WORK/psj-demo-data"
 LEDGER="$WORK/psj-demo-ledger"
+if [ "$DEVNET" = 1 ]; then
+  # DEVNET: no local validator; own data + keys dirs (admin.json links to the owner devnet wallet = upgrade authority)
+  export PSJ_CLUSTER=devnet PSJ_DATA="$WORK/psj-devnet-data" PSJ_KEYS="$WORK/psj-devnet-keys"
+  LEDGER="$WORK/psj-devnet-none"
+fi
 WEB_PORT="${PASAJE_WEB_PORT:-3000}"
 source "$(dirname "$0")/stack-lib.sh"
 trap stack_cleanup EXIT INT TERM
@@ -40,10 +46,15 @@ if [ ! -d "$ROOT/web/node_modules" ]; then
 fi
 [ -d "$ROOT/web/node_modules" ] || { echo "missing web/node_modules (no lane has them: run npm ci in web/)"; exit 2; }
 
-if [ "$FRESH" = 1 ]; then rm -rf "$PSJ_DATA" "$LEDGER"; fi
-if [ -d "$LEDGER" ] && [ ! -f "$PSJ_DATA/local.json" ]; then echo "chain kept but $PSJ_DATA/local.json is missing: run with --fresh"; exit 2; fi
-stack_keys
-stack_validator keep
+if [ "$DEVNET" = 1 ]; then
+  [ "$FRESH" = 1 ] && { echo "--fresh is not allowed with --devnet (the devnet Config is permanent)"; exit 2; }
+  stack_keys
+else
+  if [ "$FRESH" = 1 ]; then rm -rf "$PSJ_DATA" "$LEDGER"; fi
+  if [ -d "$LEDGER" ] && [ ! -f "$PSJ_DATA/local.json" ]; then echo "chain kept but $PSJ_DATA/local.json is missing: run with --fresh"; exit 2; fi
+  stack_keys
+  stack_validator keep
+fi
 stack_init
 stack_services faucet
 
@@ -77,7 +88,7 @@ fi
 L="http://localhost:$WEB_PORT"
 cat <<TXT
 
-  ================= PASAJE está corriendo (red local de Solana) =================
+  ================= PASAJE está corriendo ($([ "$DEVNET" = 1 ] && echo "Solana DEVNET" || echo "red local de Solana")) =================
   Pasajero ............ $L/
   Chofer (Unidad 14) .. $L/chofer/14
   Pagar a la unidad ... $L/pagar/14

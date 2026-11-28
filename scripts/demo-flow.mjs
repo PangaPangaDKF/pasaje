@@ -19,7 +19,11 @@ const SMS = process.env.SMS_URL || "http://127.0.0.1:8792";
 const SOPORTE = process.env.SOPORTE_URL || "http://127.0.0.1:8793";
 const RPC = process.env.RPC_URL || "http://127.0.0.1:8899";
 const APP_URL = process.env.APP_URL || "http://localhost:3000";
-const PHONE = "+584121234567";
+const FAUCET = process.env.FAUCET_URL || "http://127.0.0.1:8794";
+// public devnet RPC is slower/rate-limited: give the driver event more time there (local stays strict at 10 s)
+const DRIVER_WAIT_MS = Number(process.env.DRIVER_WAIT_MS || (/127\.0\.0\.1|localhost/.test(process.env.RPC_URL || "http://127.0.0.1") ? 10_000 : 30_000));
+// a fresh test number per run: the SMS gateway rate-limits each number (anti-abuse), and a persistent devnet stack keeps that state
+const PHONE = `+58412${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
 const local = JSON.parse(readFileSync(path.join(DATA, "local.json"), "utf8"));
 const key = (n) => web3.Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path.join(KEYS, `${n}.json`), "utf8"))));
 const rider = key("rider"), operator = key("operator");
@@ -74,12 +78,12 @@ function driverStream(unit) {
   return {
     ready,
     /** waits for the next FarePaid for `pass` after index `from`. */
-    async next(pass, from, timeoutMs = 10_000) {
+    async next(pass, from, timeoutMs = DRIVER_WAIT_MS) {
       const t0 = Date.now();
       for (;;) {
         const ev = events.slice(from).find((e) => e.data.pass === pass);
         if (ev) return ev;
-        if (Date.now() - t0 > timeoutMs) throw new Error("driver did not receive the FarePaid event in 10 s");
+        if (Date.now() - t0 > timeoutMs) throw new Error(`driver did not receive the FarePaid event in ${timeoutMs / 1000} s`);
         await new Promise((ok) => { waiters.push(ok); setTimeout(ok, 250); });
         waiters.length = 0;
       }
@@ -106,15 +110,21 @@ const passOf = async (o) => get(`${API}/pass/${o}`);
 const driver = driverStream(local.unit);
 await driver.ready;
 const riderPass = (await passOf(owner)).pass;
+// fares the rider already holds (a persistent devnet stack keeps them between runs): every check is relative to it
+const START = Number((await passOf(owner)).fares ?? 0) || 0;
+const left = (n) => `te quedan ${START + n} pasajes`;
 let unitCache = null;
 
 await step("1 buy plan 5 USDC -> 25 fares", async () => {
+  // a persistent (devnet) rider spends 5 test USDC per run: top up from the test faucet when it has < 5
+  const bal = await conn.getTokenAccountBalance(new web3.PublicKey(local.rider_token)).then((r) => Number(r.value.amount)).catch(() => 0);
+  if (bal < 5_000_000) await post(`${FAUCET}/faucet`, { owner });
   const plans = await get(`${API}/plans`);
   expect(plans.plans[0].matches_plan, `on-chain price ${plans.plans[0].onchain_usdc} != plan 5 USDC`);
   const it = await post(`${API}/buy/intent`, { owner, plan: "lanzamiento" });
   const out = await post(`${API}/pay/submit`, { tx: signTx(it.tx) });
   const p = await passOf(owner);
-  expect(p.mensaje === "te quedan 25 pasajes", `got "${p.mensaje}"`);
+  expect(p.mensaje === left(25), `got "${p.mensaje}"`);
   expect((await solOf(owner)) === 0, "rider SOL is not 0");
   return { saw: p.mensaje, usdc: it.quote.usdc, rent_sponsored: it.rent_sponsored_lamports, sig: out.signature };
 });
@@ -134,7 +144,7 @@ await step("2 pay 1 fare by the unit QR URL (0 SOL) + driver SSE", async () => {
   const ev = await driver.next(riderPass, from);
   const status = await get(`${API}/pay/status/${it.reference}`);
   const p = await passOf(owner);
-  expect(p.mensaje === "te quedan 24 pasajes", `got "${p.mensaje}"`);
+  expect(p.mensaje === left(24), `got "${p.mensaje}"`);
   expect(status.paid && status.signature === out.signature, "Solana Pay reference did not find the tx");
   expect((await solOf(owner)) === 0, "rider SOL is not 0");
   return { saw: p.mensaje, sse_ms_from_submit: Math.round(ev.at - t0), sse_ms_after_confirm: Math.round(ev.at - tConfirmed), confirm_ms: Math.round(tConfirmed - t0),
@@ -153,7 +163,7 @@ await step("3 Coco-style EVM payment (secp256k1 + pay_fare_evm)", async () => {
   const passPda = (await passOf(evm)).pass;
   const from = driver.count;
   const it = await post(`${API}/pay/intent`, { unit: local.unit, owner: evm, kind: 1, fares: 1 });
-  expect(it.message.startsWith("PASAJE v1|localnet|"), "message lacks the cluster tag");
+  expect(it.message.startsWith(`PASAJE v1|${local.cluster || "localnet"}|`), "message lacks the cluster tag");
   const sig = `0x${personalSign(it.message, priv).toString("hex")}`;
   const t0 = performance.now();
   const out = await post(`${API}/pay/evm`, { intent_id: it.intent_id, signature: sig });
@@ -186,7 +196,7 @@ await step("4 OFFLINE: slots + offline signature + SMS via mock aggregator", asy
   const mo = await post(`${SMS}/aggregator/mo`, { from: PHONE, text });
   const ev = await driver.next(riderPass, from);
   const p = await passOf(owner);
-  expect(p.mensaje === "te quedan 23 pasajes", `got "${p.mensaje}"`);
+  expect(p.mensaje === left(23), `got "${p.mensaje}"`);
   expect(mo.inbound.body.status === "paid", `gateway status ${mo.inbound.body.status}`);
   expect(mo.billing.status === 200 && mo.billing.body.provider_commission_cents > 0, "provider commission not recorded");
   expect((await solOf(owner)) === 0, "rider SOL is not 0");
@@ -197,7 +207,7 @@ await step("4 OFFLINE: slots + offline signature + SMS via mock aggregator", asy
 await step("4b replayed SMS (new provider id) does not charge twice", async () => {
   const mo = await post(`${SMS}/aggregator/mo`, { from: PHONE, text: lastSms });
   const p = await passOf(owner);
-  expect(p.mensaje === "te quedan 23 pasajes", `charged again: "${p.mensaje}"`);
+  expect(p.mensaje === left(23), `charged again: "${p.mensaje}"`);
   expect(/ya estaba registrado/.test(mo.reply ?? ""), `reply "${mo.reply}"`);
   return { saw: p.mensaje, reply: mo.reply };
 });
@@ -216,13 +226,13 @@ await step("5 OFFLINE: signed QR relayed by the driver's page", async () => {
   const out = await post(`${API}/driver/relay-qr`, { payload });
   const ev = await driver.next(riderPass, from);
   const p = await passOf(owner);
-  expect(p.mensaje === "te quedan 22 pasajes", `got "${p.mensaje}"`);
+  expect(p.mensaje === left(22), `got "${p.mensaje}"`);
   return { saw: p.mensaje, qr_chars: payload.length, forged_qr: "401 refused", sse_ms_from_scan: Math.round(ev.at - t0), sig: out.signature };
 });
 
 await step("6 SALDO by SMS (fares + offline slots)", async () => {
   const mo = await post(`${SMS}/aggregator/mo`, { from: PHONE, text: "SALDO" });
-  expect(/^Te quedan 22 pasajes\. Pagos sin internet disponibles: 3\.$/.test(mo.reply ?? ""), `reply "${mo.reply}"`);
+  expect(mo.reply === `Te quedan ${START + 22} pasajes. Pagos sin internet disponibles: 3.`, `reply "${mo.reply}"`);
   const billing = await get(`${SMS}/billing`, { authorization: enrollBearer });
   return { saw: mo.reply, provider_messages: billing.records.length, pasaje_bs_float: (billing.pasaje_bs_float_cents / 100).toFixed(2) };
 });

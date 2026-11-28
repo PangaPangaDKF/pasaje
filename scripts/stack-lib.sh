@@ -10,7 +10,13 @@ export PSJ_DATA="${PSJ_DATA:-$WORK/psj-data}"
 LEDGER="${LEDGER:-$WORK/psj-ledger}"
 SO="$ROOT/anchor/target/deploy/pasaje.so"
 PROGRAM_ID=27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn
-export RPC_URL=http://127.0.0.1:8899 WS_URL=ws://127.0.0.1:8900 CLUSTER=localnet
+# PSJ_CLUSTER=devnet (demo-up.sh --devnet): same stack against Solana DEVNET (never mainnet); admin = ~/.config/solana/id.json
+if [ "${PSJ_CLUSTER:-localnet}" = devnet ]; then
+  export RPC_URL="${DEVNET_RPC_URL:-https://api.devnet.solana.com}" WS_URL="${DEVNET_WS_URL:-wss://api.devnet.solana.com}" CLUSTER=devnet
+  case "$RPC_URL" in *mainnet*) echo "refusing a mainnet RPC"; exit 2 ;; esac
+else
+  export RPC_URL=http://127.0.0.1:8899 WS_URL=ws://127.0.0.1:8900 CLUSTER=localnet
+fi
 LOGS="$PSJ_DATA/logs"
 PIDS=()
 NAMES=()
@@ -47,6 +53,8 @@ stack_preflight() {
 stack_keys() {
   mkdir -p "$PSJ_KEYS" && chmod 700 "$PSJ_KEYS"
   mkdir -p "$PSJ_DATA" "$LOGS" && chmod 700 "$PSJ_DATA"
+  # devnet: the admin MUST be the program upgrade authority = the owner devnet wallet (link, never copied or printed)
+  if [ "$CLUSTER" = devnet ] && [ ! -e "$PSJ_KEYS/admin.json" ]; then ln -s "$HOME/.config/solana/id.json" "$PSJ_KEYS/admin.json"; fi
   (cd "$ROOT/scripts" && node --input-type=module -e '
 import { Keypair } from "@solana/web3.js"; import { existsSync, writeFileSync } from "node:fs";
 for (const n of ["admin","relayer","driver","rider","operator"]) { const f = `${process.env.PSJ_KEYS}/${n}.json`;
@@ -84,7 +92,7 @@ stack_services() {
   mkdir -p "$PSJ_DATA/soporte"
   RELAYER_KEYPAIR="$PSJ_KEYS/relayer.json" NONCE_STORE="$PSJ_DATA/relayer-nonces.json" RELAYER_ADMIN_TOKEN="$ADMIN_TOKEN" PORT=8787 \
     start relayer "$LOGS/relayer.log" node "$ROOT/relayer/server.mjs"
-  RELAYER_URL=http://127.0.0.1:8787 RELAYER_ADMIN_TOKEN="$ADMIN_TOKEN" API_CACHE_MS=0 PASAJE_DATA_DIR="$PSJ_DATA/api" \
+  RELAYER_URL=http://127.0.0.1:8787 RELAYER_ADMIN_TOKEN="$ADMIN_TOKEN" API_CACHE_MS="$([ "$CLUSTER" = devnet ] && echo 3000 || echo 0)" PASAJE_DATA_DIR="$PSJ_DATA/api" \
     PASAJE_OPERATOR_KEYPAIR="$PSJ_KEYS/operator.json" PASAJE_SMS_NUMBER="${PASAJE_SMS_NUMBER:-2525}" PASAJE_SMS_COST_BS="${PASAJE_SMS_COST_BS:-25,00}" PORT=8790 \
     start api "$LOGS/api.log" node "$ROOT/api/server.mjs"
   PASAJE_DATA_DIR="$PSJ_DATA/notifier" PORT=8791 start notifier "$LOGS/notifier.log" node "$ROOT/notifier/server.mjs"
