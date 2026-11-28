@@ -1,0 +1,14 @@
+node_modules/
+target/
+.anchor/
+.next/
+dist/
+build/
+.expo/
+*.apk
+.env*
+**/keys/
+*keypair*.json
+id.json
+test-ledger/
+revisiones/*.log
