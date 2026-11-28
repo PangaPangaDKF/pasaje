@@ -11,6 +11,8 @@ import { createOperator, loadOrCreateOperatorKeypair, creditLedger, DEFAULT_DATA
 import { createRailRegistry } from "./src/rails/index.mjs";
 import { solanaDirectRail } from "./src/rails/solana-direct.mjs";
 import { cocoUsdcRail } from "./src/rails/coco-usdc.mjs";
+import { cocoDemoCredit } from "./src/rails/coco-demo.mjs";
+import { createCocoLink } from "./src/coco-link.mjs";
 import { providerBsRail } from "./src/rails/provider-bs.mjs";
 import { bridgeProviderRail } from "./src/rails/bridge-provider.mjs";
 import { pollarRail, solanaTransferVerifier } from "./src/rails/pollar.mjs";
@@ -49,7 +51,7 @@ export function clientIp(req) {
   return String(req.socket?.remoteAddress ?? "").replace(/^::ffff:/, "") || null;
 }
 
-export function makeServer({ intents, rails, relayer, operator, offline, rate, alerts, fares }) {
+export function makeServer({ intents, rails, relayer, operator, offline, rate, alerts, fares, cocoLink, cocoDemo }) {
   const send = (res, status, body) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*",
       "access-control-allow-headers": `content-type, ${SIGNATURE_HEADER}`, "access-control-allow-methods": "GET, POST, OPTIONS" });
@@ -93,6 +95,11 @@ export function makeServer({ intents, rails, relayer, operator, offline, rate, a
     ["POST", /^\/pay\/evm$/, async (_m, raw, req) => intents.payEvm(parseJson(raw), clientIp(req))],
     ["POST", /^\/pay\/submit$/, async (_m, raw, req) => intents.submitSolana(parseJson(raw), clientIp(req))],
     ["GET", /^\/rails$/, async () => ({ rails: rails.list() })],
+    // Coco: the wallet signs with the smart account's OWNER EOA -> link it once (nonce + personal_sign), pass owner = EOA
+    ["GET", /^\/coco\/link\/nonce$/, async (_m, _raw, req) => cocoLink.nonce(new URL(req.url, "http://x").searchParams.get("smartAccount"))],
+    ["POST", /^\/coco\/link$/, async (_m, raw) => cocoLink.link(parseJson(raw))],
+    // devnet/localnet only, COCO_DEMO_CREDIT=1: free test plan for a Coco rider (no EVM chain, no real money)
+    ["POST", /^\/rails\/coco-usdc\/demo-credit$/, async (_m, raw, req) => cocoDemo.credit(parseJson(raw), clientIp(req))],
     ["POST", /^\/rails\/([\w-]+)\/order$/, async (m, raw) => rail(m[1]).order(parseJson(raw))],
     ["GET", /^\/rails\/([\w-]+)\/order\/([0-9a-f]{16})$/, async (m) => {
       const o = rail(m[1]).getOrder?.(m[2]);
@@ -135,9 +142,11 @@ export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = n
   const operator = createOperator({ keypair: operatorKeypair, reader, send, live, ledger: creditLedger(dataDir ? path.join(dataDir, "rail-credits.jsonl") : null) });
   const offline = createOffline({ reader, relayer, file: dataDir ? path.join(dataDir, "offline-slots.json") : null });
   const intents = createIntentService({ reader, relayer, offline, ...(nowS ? { nowS } : {}) });
+  const cocoDemo = cocoDemoCredit({ operator, file: dataDir ? path.join(dataDir, "coco-demo-credits.json") : null, ...(nowS ? { nowS } : {}) });
+  const cocoLink = createCocoLink({ ...(nowS ? { nowS } : {}) });
   const rails = createRailRegistry([
     solanaDirectRail({ reader, relayer }),
-    cocoUsdcRail({ reader, operator, nowS }),
+    cocoUsdcRail({ reader, operator, nowS, demo: cocoDemo }),
     providerBsRail({ reader, operator, ...(nowS ? { nowS } : {}) }),
     bridgeProviderRail({ operator, ...(nowS ? { nowS } : {}) }),
     pollarRail({ reader, operator, verifyTx, nowS }),
@@ -145,7 +154,7 @@ export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = n
   const alerts = createAlertBook({ file: dataDir ? path.join(dataDir, "rate-alerts.json") : null });
   const rate = createRateService({ sources: rateSources ?? defaultSources(), onUpdate: (r) => { const f = alerts.evaluate(r); if (f.length) log.info("rate alerts fired", f.length); } });
   const fares = createFareService({ rate, ...(fareScrape ? { scrape: fareScrape } : {}) });
-  return { intents, rails, relayer, operator, offline, rate, alerts, fares };
+  return { intents, rails, relayer, operator, offline, rate, alerts, fares, cocoLink, cocoDemo };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

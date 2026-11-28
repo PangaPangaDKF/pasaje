@@ -24,7 +24,7 @@ export function usePollarEntry() {
 
 export function ConnectWallet({ compact = false }: { compact?: boolean }) {
   const signer = useSigner();
-  const { enableDevice, disableDevice, coco } = useSignerCtx();
+  const { enableDevice, disableDevice, coco, relinkCoco } = useSignerCtx();
   const { connected, wallet, disconnect } = useWallet();
   const enterPollar = usePollarEntry();
   const [testMode, setTestMode] = useState(false);
@@ -64,7 +64,14 @@ export function ConnectWallet({ compact = false }: { compact?: boolean }) {
   // not connected: only Pollar and Coco (+ the hidden test path)
   return (
     <div className={`wallet-col ${compact ? "wallet-col--compact" : ""}`}>
-      {coco.state === "error" ? <p className="note note--warn">Estás en Coco pero no respondió. Cierra y vuelve a abrir Pasaje en Coco.</p> : null}
+      {coco.state === "error" ? (
+        <>
+          <p className="note note--warn">{coco.error ?? "Estás en Coco pero no respondió. Cierra y vuelve a abrir Pasaje en Coco."}</p>
+          {coco.smartAccount ? (
+            <button className="btn btn--ghost btn--block" type="button" onClick={relinkCoco}>Vincular Coco de nuevo</button>
+          ) : null}
+        </>
+      ) : null}
       {pollarEnabled() ? (
         <button className="btn btn--pay btn--block" type="button" onClick={() => void enterPollar()}>
           Entrar con correo o Google

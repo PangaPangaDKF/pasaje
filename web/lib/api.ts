@@ -34,6 +34,29 @@ export interface Rail {
   mode?: string;
   reason?: string;
   network?: string;
+  /** coco-usdc only: free devnet test plan for Coco riders (COCO_DEMO_CREDIT=1, devnet/localnet). */
+  demo?: { enabled: boolean; reason?: string; fares?: number; cluster?: string; mode?: string };
+}
+export interface CocoLinkNonce {
+  nonce: string;
+  expiry: number;
+  cluster: string;
+  message?: string;
+}
+export interface CocoLinkResult {
+  owner: string;
+  smartAccount: string;
+  verified: boolean;
+  check: string;
+}
+export interface CocoDemoCredit {
+  ok: boolean;
+  owner: string;
+  fares: number;
+  cluster: string;
+  simulated: boolean;
+  signature: string | null;
+  duplicate: boolean;
 }
 export interface Health {
   ok: boolean;
@@ -196,6 +219,11 @@ export function pasajeApi(base: string, fetchImpl: FetchLike = fetch) {
     payIntentEvm: (unit: string, owner: string, fares = 1) => post<EvmIntent>("/pay/intent", { unit, owner, kind: 1, fares }),
     payEvm: (intent_id: string, signature: string) => post<{ ok: boolean; fares_after?: string; relayer?: RelayResult }>("/pay/evm", { intent_id, signature }),
     payStatus: async (reference: string) => toPayStatus(await call<RawPayStatus>(base, `/pay/status/${encodeURIComponent(reference)}`, {}, fetchImpl)),
+    /** Coco link: nonce + exact message, then the EOA that really signs (pass owner). */
+    cocoLinkNonce: (smartAccount: string) => call<CocoLinkNonce>(base, `/coco/link/nonce?smartAccount=${encodeURIComponent(smartAccount)}`, {}, fetchImpl),
+    cocoLink: (smartAccount: string, message: string, signature: string) => post<CocoLinkResult>("/coco/link", { smartAccount, message, signature }),
+    /** Devnet only: free test plan for the Coco EOA (no real money, no EVM chain). */
+    cocoDemoCredit: (owner: string) => post<CocoDemoCredit>("/rails/coco-usdc/demo-credit", { owner }),
     cocoOrder: (owner: string, fares: number) => post<CocoOrder>("/rails/coco-usdc/order", { owner, kind: 1, fares }),
     orderStatus: (rail: string, id: string) => call<{ id: string; status: string }>(base, `/rails/${encodeURIComponent(rail)}/order/${encodeURIComponent(id)}`, {}, fetchImpl),
     offlineSetup: (body: { owner: string; ts: number; proof: string; delegate?: string }) => post<OfflineSetup>("/offline/setup", body),

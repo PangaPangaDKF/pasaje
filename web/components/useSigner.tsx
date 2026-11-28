@@ -1,6 +1,7 @@
 "use client";
 // One signer for every page, in this order:
-//  1. Coco Wallet (only when the page runs inside the Coco WebView): address via MiniApp.getAddress(), fares paid with
+//  1. Coco Wallet (only when the page runs inside the Coco WebView): MiniApp.getAddress() (smart account) + a one-time
+//     link signature -> /coco/link returns the OWNER EOA that really signs; that EOA is the pass owner. Fares paid with
 //     MiniApp.signMessage() of the API's EVM message ("Coco signs, Solana verifies" -> /pay/evm).
 //  2. A connected Solana wallet (Wallet Standard / Phantom / Solana Mobile). It cannot sign without data, so offline
 //     fares use a DELEGATE key kept in this browser that the wallet authorised once (lib/offline-delegate.ts).
@@ -12,7 +13,9 @@ import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import { b64ToBytes, bytesToB64 } from "@/lib/tx";
 import { walletError, PasajeError } from "@/lib/errors";
 import { createDeviceKey, loadDeviceKey } from "@/lib/device-key";
-import { isCocoWebView, cocoErrorText } from "@/lib/coco";
+import { isCocoWebView, cocoErrorText, cocoLinkKey, isExpectedLinkMessage } from "@/lib/coco";
+import { pasajeApi } from "@/lib/api";
+import { API_BASE } from "@/lib/config";
 import { messageSignerB58 } from "@/lib/offline-delegate";
 import { ed25519 } from "@noble/curves/ed25519";
 
@@ -22,9 +25,12 @@ interface Ctx {
   device: Keypair | null;
   enableDevice: () => void;
   disableDevice: () => void;
-  coco: { state: "no" | "detecting" | "ready" | "error"; address?: string; error?: string };
+  /** address = the EOA that signs in Coco (pass owner); smartAccount = what MiniApp.getAddress() shows. */
+  coco: { state: "no" | "detecting" | "ready" | "error"; address?: string; smartAccount?: string; verified?: boolean; error?: string };
+  /** Retry the Coco link (after an error). */
+  relinkCoco: () => void;
 }
-const SignerCtx = createContext<Ctx>({ device: null, enableDevice: () => {}, disableDevice: () => {}, coco: { state: "no" } });
+const SignerCtx = createContext<Ctx>({ device: null, enableDevice: () => {}, disableDevice: () => {}, coco: { state: "no" }, relinkCoco: () => {} });
 
 function safeStorage(): Storage | null {
   try {
@@ -43,14 +49,57 @@ export function SignerProvider({ children }: { children: React.ReactNode }) {
     if (s && s.getItem(USE_DEVICE) === "1") setDevice(loadDeviceKey(s));
   }, []);
 
-  useEffect(() => {
+  const linkCoco = useCallback(async () => {
     if (!isCocoWebView(window)) return;
     setCoco({ state: "detecting" });
-    import("@cocowallet/miniapp-sdk")
-      .then(({ MiniApp }) => MiniApp.getAddress())
-      .then((a) => setCoco({ state: "ready", address: a.address.toLowerCase() }))
-      .catch((e) => setCoco({ state: "error", error: cocoErrorText(e).text }));
+    let smart: string;
+    try {
+      const { MiniApp } = await import("@cocowallet/miniapp-sdk");
+      smart = (await MiniApp.getAddress()).address.toLowerCase();
+    } catch (e) {
+      setCoco({ state: "error", error: cocoErrorText(e).text });
+      return;
+    }
+    // getAddress() is the SMART ACCOUNT; signMessage signs with its OWNER EOA. The pass must belong to the EOA, so we
+    // link once per session: the API recovers the EOA from a one-time message (and checks ownership on Polygon, read-only).
+    const ss = (() => {
+      try {
+        return window.sessionStorage;
+      } catch {
+        return null;
+      }
+    })();
+    const cached = ss?.getItem(cocoLinkKey(smart));
+    if (cached && /^0x[0-9a-f]{40}$/.test(cached)) {
+      setCoco({ state: "ready", address: cached, smartAccount: smart });
+      return;
+    }
+    try {
+      const api = pasajeApi(API_BASE);
+      const n = await api.cocoLinkNonce(smart);
+      if (!n.message || !isExpectedLinkMessage(n.message, smart)) throw new PasajeError("http", "BAD_MESSAGE", "mensaje de vinculación inesperado");
+      const { MiniApp } = await import("@cocowallet/miniapp-sdk");
+      const { signature } = await MiniApp.signMessage(n.message);
+      const r = await api.cocoLink(smart, n.message, signature);
+      const eoa = r.owner.toLowerCase();
+      ss?.setItem(cocoLinkKey(smart), eoa);
+      setCoco({ state: "ready", address: eoa, smartAccount: smart, verified: r.verified });
+    } catch (e) {
+      const code = e instanceof PasajeError ? e.code : cocoErrorText(e).code;
+      setCoco({
+        state: "error",
+        smartAccount: smart,
+        error:
+          code === "USER_REJECTED"
+            ? "Para pagar con Coco necesitas firmar una vez el mensaje de vinculación (no cobra nada)."
+            : "No pudimos vincular tu firma de Coco. Puedes seguir usando Pasaje e intentarlo de nuevo.",
+      });
+    }
   }, []);
+
+  useEffect(() => {
+    void linkCoco();
+  }, [linkCoco]);
 
   const enableDevice = useCallback(() => {
     const s = safeStorage();
@@ -64,7 +113,8 @@ export function SignerProvider({ children }: { children: React.ReactNode }) {
     safeStorage()?.removeItem(USE_DEVICE);
     setDevice(null);
   }, []);
-  const value = useMemo(() => ({ device, enableDevice, disableDevice, coco }), [device, enableDevice, disableDevice, coco]);
+  const relinkCoco = useCallback(() => void linkCoco(), [linkCoco]);
+  const value = useMemo(() => ({ device, enableDevice, disableDevice, coco, relinkCoco }), [device, enableDevice, disableDevice, coco, relinkCoco]);
   return <SignerCtx.Provider value={value}>{children}</SignerCtx.Provider>;
 }
 

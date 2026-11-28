@@ -2,7 +2,8 @@
 // "Comprar plan" (owner 2026-11-28: Pasaje is NOT self-custody):
 //  - this phone's fare key ("device") -> ONLY the Pollar block (email/Google, Pollar wallet pays, fares credited here);
 //  - a connected external wallet -> a note + "Entrar con correo o Google" (disconnects it, opens Pollar);
-//  - Coco -> the Coco buy below, unchanged.
+//  - Coco -> the Coco buy below; while the real Coco rail is off (it would need real USDC on Polygon) and the API enables
+//    the devnet demo (COCO_DEMO_CREDIT=1), ONE button gives a free devnet test plan to the Coco EOA instead.
 // The plan buttons that buy with the user's own USDC exist ONLY in the hidden test mode (?modo=prueba):
 //  - test mode: the device key signs the API's tx (fee payer = relayer, 0 SOL) -> /pay/submit;
 //  - Coco: USDC transfer of the EXACT quoted amount to the rail's deposit address via MiniApp.sendTransaction, then the
@@ -17,7 +18,7 @@ import { FAUCET_BASE } from "@/lib/config";
 import { messageFor, PasajeError, userError } from "@/lib/errors";
 import { readTestMode } from "@/lib/test-mode";
 import { usePollarEntry } from "./ConnectWallet";
-import { COCO_CHAINS, cocoBuyStatus, cocoErrorText, erc20TransferData, usdcExact } from "@/lib/coco";
+import { COCO_CHAINS, cocoBuyStatus, cocoDemoOffer, cocoErrorText, erc20TransferData, usdcExact } from "@/lib/coco";
 import type { Signer } from "./useSigner";
 import dynamic from "next/dynamic";
 import { pollarEnabled } from "@/lib/pollar";
@@ -31,7 +32,9 @@ type Step =
   | { s: "review"; order: Order }
   | { s: "signing"; order: Order; label: string }
   | { s: "done"; order: Order; sig?: string; simulated?: boolean; pending?: boolean; evmHash?: string }
-  | { s: "error"; msg: string };
+  | { s: "error"; msg: string }
+  | { s: "demo-working" }
+  | { s: "demo-done"; fares: number; sig: string | null; simulated: boolean; duplicate: boolean; cluster: string };
 
 const fares = (o: Order) => (o.rail === "solana" ? o.o.fares : o.o.quote.fares);
 
@@ -80,6 +83,19 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
   const choices = rails ? railChoices(rails, preferred) : [];
   const coco = cocoBuyStatus(rails?.find((r) => r.id === COCO_RAIL));
   const canBuy = inCoco ? coco.ok : choices.find((c) => c.id === DEFAULT_RAIL)?.selectable ?? false;
+  const demo = inCoco ? cocoDemoOffer(rails?.find((r) => r.id === COCO_RAIL)) : { show: false, fares: 0 };
+
+  async function demoCredit() {
+    if (!signer.publicKey || !inCoco) return;
+    setStep({ s: "demo-working" });
+    try {
+      const r = await api.cocoDemoCredit(signer.publicKey);
+      setStep({ s: "demo-done", fares: r.fares, sig: r.signature, simulated: r.simulated, duplicate: r.duplicate, cluster: r.cluster || cluster });
+      onBought();
+    } catch (e) {
+      setStep({ s: "error", msg: messageFor(e) });
+    }
+  }
 
   async function choose(n: number) {
     if (!signer.publicKey || !planButtons) return;
@@ -160,7 +176,34 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
           )
         ) : null}
 
-        {(step.s === "plans" || step.s === "quoting") && planButtons ? (
+        {(step.s === "plans" || step.s === "demo-working") && demo.show ? (
+          <>
+            <p className="muted small">Prueba Pasaje sin dinero real: te damos un plan de prueba en la red de pruebas de Solana (devnet) y pagas tus pasajes firmando con Coco.</p>
+            <button className="btn btn--primary btn--block btn--big" type="button" disabled={step.s === "demo-working"} onClick={() => void demoCredit()}>
+              {step.s === "demo-working" ? "Acreditando en Solana…" : "Recibir plan de prueba gratis (devnet)"}
+            </button>
+          </>
+        ) : null}
+
+        {step.s === "demo-done" ? (
+          <div className="done">
+            <div className="check" aria-hidden="true">✓</div>
+            <p className="done__title">{step.duplicate ? "Ya tienes tu plan de prueba" : "¡Plan de prueba listo!"}</p>
+            <p className="muted">+{step.fares} pasajes · {clusterLabel(step.cluster)}</p>
+            {step.simulated ? (
+              <p className="note note--demo">Modo demo: transacción simulada, no va a devnet.</p>
+            ) : step.sig ? (
+              <>
+                <p className="muted small mono" data-testid="tx-signature" title={step.sig}>tx {shortAddr(step.sig)} · {clusterLabel(step.cluster)}</p>
+                <a className="link" href={explorerTx(step.sig, step.cluster)} target="_blank" rel="noreferrer">Ver en el explorador ({clusterLabel(step.cluster)}) ↗</a>
+              </>
+            ) : null}
+            <p className="muted small">Sin dinero real. Ahora paga un pasaje: Coco firma y Solana verifica la firma.</p>
+            <button className="btn btn--primary btn--block" type="button" onClick={onClose}>Listo</button>
+          </div>
+        ) : null}
+
+        {(step.s === "plans" || step.s === "quoting") && planButtons && !demo.show ? (
           <>
             <div className="plans">
               {PLANS.map((p) => (
