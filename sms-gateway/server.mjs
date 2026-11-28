@@ -42,7 +42,8 @@ export function createServer(app = buildApp(), { clock = () => Math.floor(Date.n
     if (settler) return settler;
     x402Cfg = x402 === undefined ? x402ConfigFromEnv() : x402;
     if (!x402Cfg) return null;
-    settler = createX402Settler({ ledger: billing, log, ...x402Cfg, send: x402Cfg.send ?? rpcSender({ rpcUrl: x402Cfg.rpcUrl }) });
+    const sender = x402Cfg.send ?? rpcSender({ rpcUrl: x402Cfg.rpcUrl });
+    settler = createX402Settler({ ledger: billing, log, ...x402Cfg, send: sender, status: x402Cfg.status ?? sender.status });
     return settler;
   };
   let aggregator = null;

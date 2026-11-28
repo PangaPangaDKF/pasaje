@@ -24,7 +24,7 @@ const MINT = key(), PAY_TO = key(), BLOCKHASH = key();
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const unb64 = (s) => JSON.parse(Buffer.from(s, 'base64').toString('utf8'));
 
-function setup({ send, network = 'solana-localnet', bsPerUsdc = '1000' } = {}) {
+function setup({ send, status = null, nowMs = Date.now, network = 'solana-localnet', bsPerUsdc = '1000' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'px402-'));
   const file = join(dir, 'provider-commissions.jsonl');
   const ledger = createBillingLedger({ file, supabase: null, floatCents: 100_000 });
@@ -32,7 +32,7 @@ function setup({ send, network = 'solana-localnet', bsPerUsdc = '1000' } = {}) {
   const log = (e, d = {}) => lines.push(JSON.stringify({ e, ...d }));
   const sent = [];
   const fakeSend = send ?? (async (bytes) => { sent.push(bytes); return S.b58encode(parseTransaction(bytes).signatures[0]); });
-  const settler = createX402Settler({ ledger, mint: MINT, payTo: PAY_TO, decimals: 6, network, bsPerUsdc, send: fakeSend, log });
+  const settler = createX402Settler({ ledger, mint: MINT, payTo: PAY_TO, decimals: 6, network, bsPerUsdc, send: fakeSend, status, nowMs, log });
   return { dir, file, ledger, settler, sent, lines, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 const bill = (ledger, id, cents = 1000, status = 'billed') => ledger.record({ message_id: id, command: 'PSJ', status, tariff_cents: 2500, provider_commission_cents: cents, phone_ref: 'abc', billed_at: 'now' });
@@ -285,4 +285,54 @@ test('HTTP route POST /x402/settle/:id only with AGG_MOCK=1; 402 carries the res
     await new Promise((r) => off.close(r)); await new Promise((r) => on.close(r));
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- review agy-x402 (2026-11-28): no permanent lock, no double charge on "already processed" ----
+test('review #1: an uncertain payment that LANDED is settled on the next request (no second payment)', async () => {
+  let st = 'unknown';
+  const c = setup({ send: async () => { throw new Error('confirm timeout'); }, status: async () => st });
+  try {
+    await bill(c.ledger, 'm1', 1000);
+    assert.equal((await c.settler.handle({ messageId: 'm1', resource: RES, paymentHeader: header(payTx()) })).status, 502);
+    assert.equal((await c.settler.handle({ messageId: 'm1', resource: RES })).body.error, 'SETTLE_UNCERTAIN', 'still unknown: locked');
+    st = 'landed';
+    const r = await c.settler.handle({ messageId: 'm1', resource: RES });
+    assert.equal(r.status, 409); assert.equal(r.body.error, 'ALREADY_SETTLED'); assert.ok(r.body.settled_tx);
+  } finally { c.cleanup(); }
+});
+
+test('review #1: an uncertain payment that FAILED or EXPIRED is released (attacker cannot brick a message)', async () => {
+  let t = 0, st = 'unknown', mode = 'timeout';
+  const c = setup({ send: async (bytes) => { if (mode === 'timeout') throw new Error('confirm timeout'); return S.b58encode(parseTransaction(bytes).signatures[0]); }, status: async () => st, nowMs: () => t });
+  try {
+    await bill(c.ledger, 'm1', 1000); await bill(c.ledger, 'm2', 1000);
+    await c.settler.handle({ messageId: 'm1', resource: RES, paymentHeader: header(payTx()) });
+    st = 'failed'; mode = 'ok';
+    assert.equal((await c.settler.handle({ messageId: 'm1', resource: RES, paymentHeader: header(payTx()) })).status, 200, 'failed -> released -> a real payment settles');
+    st = 'unknown'; mode = 'timeout';
+    await c.settler.handle({ messageId: 'm2', resource: RES, paymentHeader: header(payTx({ memo: 'x402:m2' })) });
+    t = 200_000; mode = 'ok';
+    assert.equal((await c.settler.handle({ messageId: 'm2', resource: RES, paymentHeader: header(payTx({ memo: 'x402:m2' })) })).status, 200, 'unknown after the TTL -> released');
+  } finally { c.cleanup(); }
+});
+
+test('review #2: "already processed" + the verified tx landed -> settled, never asked to pay twice', async () => {
+  const c = setup({ send: async () => { throw Object.assign(new Error('ALREADY_PROCESSED'), { alreadyProcessed: true, landed: false }); }, status: async () => 'landed' });
+  try {
+    await bill(c.ledger, 'm1', 1000);
+    const r = await c.settler.handle({ messageId: 'm1', resource: RES, paymentHeader: header(payTx()) });
+    assert.equal(r.status, 200); assert.ok(r.headers['X-PAYMENT-RESPONSE']);
+  } finally { c.cleanup(); }
+});
+
+test('review #3: a surely-failed tx is not kept in the replay set forever', async () => {
+  let mode = 'reject';
+  const c = setup({ send: async (bytes) => { if (mode === 'reject') throw Object.assign(new Error('blockhash not found'), { landed: false }); return S.b58encode(parseTransaction(bytes).signatures[0]); } });
+  try {
+    await bill(c.ledger, 'm1', 1000);
+    const tx = payTx();
+    assert.equal((await c.settler.handle({ messageId: 'm1', resource: RES, paymentHeader: header(tx) })).body.error, 'SETTLE_FAILED');
+    mode = 'ok';
+    assert.equal((await c.settler.handle({ messageId: 'm1', resource: RES, paymentHeader: header(tx) })).status, 200, 'same bytes retried after a definite failure');
+  } finally { c.cleanup(); }
 });

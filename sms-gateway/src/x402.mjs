@@ -140,16 +140,41 @@ export function verifyPayment(tx, { amount, mint, payTo, decimals, memo, maxCuPr
 
 /** Settler for billed messages of `ledger` (createBillingLedger). `send(bytes) -> signature` submits + confirms. */
 export function createX402Settler({ ledger, mint, payTo, decimals = 6, network = 'solana-devnet', bsPerUsdc = '1000', maxTimeoutSeconds = 60,
-  maxCuPriceMicroLamports = 5_000_000n, send, log = () => {} }) {
+  maxCuPriceMicroLamports = 5_000_000n, send, status = null, uncertainTtlMs = 150_000, nowMs = Date.now, log = () => {} }) {
   if (!isPubkey(mint)) throw new Error('X402_BAD_MINT');
   if (!isPubkey(payTo)) throw new Error('X402_BAD_PAY_TO');
   if (typeof send !== 'function') throw new Error('X402_NO_SEND');
   commissionToUnits(1, { bsPerUsdc, decimals });
   const inflight = new Set();
-  const uncertain = new Map(); // messageId -> signature whose confirmation timed out (may still land)
+  // messageId -> { sig, at }: confirmation timed out (may still land). Reconciled by status(sig): landed -> settle;
+  // failed, or unknown after uncertainTtlMs (> blockhash lifetime) -> released (review agy-x402 #1: no permanent lock).
+  const uncertain = new Map();
   const seenSigs = new Set();
   const out = (status, body, headers = {}) => ({ status, body, headers });
   const short = (s) => `${String(s).slice(0, 8)}…`;
+  const amountOf = (rec) => commissionToUnits(rec.provider_commission_cents, { bsPerUsdc, decimals });
+  async function settleLanded(id, rec, sig, payer) {
+    const settled_usdc = formatUnits(amountOf(rec), decimals);
+    try { await ledger.markSettled(id, { settled_tx: sig, settled_usdc }); } catch (e) {
+      uncertain.set(id, { sig, at: nowMs(), unrecorded: true });
+      log('x402.unrecorded', { message_id: id, tx: short(sig), why: String(e.message).slice(0, 80) });
+      return out(502, { error: 'SETTLE_UNRECORDED', transaction: sig });
+    }
+    uncertain.delete(id);
+    log('x402.settled', { message_id: id, tx: short(sig), usdc: settled_usdc });
+    const resp = { success: true, transaction: sig, network, payer };
+    return out(200, { ok: true, message_id: id, settled_tx: sig, settled_usdc, network },
+      { 'X-PAYMENT-RESPONSE': Buffer.from(JSON.stringify(resp)).toString('base64') });
+  }
+  async function reconcile(id, rec) {
+    const u = uncertain.get(id);
+    if (!u || u.unrecorded || typeof status !== 'function') return u ? 'locked' : 'free';
+    let st = 'unknown';
+    try { st = await status(u.sig); } catch { /* RPC down: stay locked for now */ }
+    if (st === 'landed') { await settleLanded(id, rec, u.sig, null); return ledger.get(id)?.settled_tx ? 'settled' : 'locked'; }
+    if (st === 'failed' || nowMs() - u.at > uncertainTtlMs) { uncertain.delete(id); seenSigs.delete(u.sig); log('x402.released', { message_id: id, tx: short(u.sig) }); return 'free'; }
+    return 'locked';
+  }
 
   return {
     async handle({ messageId, resource, paymentHeader }) {
@@ -159,7 +184,11 @@ export function createX402Settler({ ledger, mint, payTo, decimals = 6, network =
       if (!rec) return out(404, { error: 'UNKNOWN_MESSAGE' });
       if (rec.status !== 'billed' || !(rec.provider_commission_cents > 0)) return out(404, { error: 'NOT_BILLED' });
       if (rec.settled_tx) return out(409, { error: 'ALREADY_SETTLED', settled_tx: rec.settled_tx, settled_usdc: rec.settled_usdc });
-      if (uncertain.has(id)) return out(409, { error: 'SETTLE_UNCERTAIN' });
+      if (uncertain.has(id)) {
+        const r = await reconcile(id, rec);
+        if (r === 'settled') { const now = ledger.get(id); return out(409, { error: 'ALREADY_SETTLED', settled_tx: now.settled_tx, settled_usdc: now.settled_usdc }); }
+        if (r === 'locked') return out(409, { error: 'SETTLE_UNCERTAIN' });
+      }
       if (inflight.has(id)) return out(409, { error: 'SETTLE_IN_PROGRESS' });
 
       const amount = commissionToUnits(rec.provider_commission_cents, { bsPerUsdc, decimals });
@@ -196,23 +225,20 @@ export function createX402Settler({ ledger, mint, payTo, decimals = 6, network =
       try {
         let got;
         try { got = await send(Buffer.from(b64, 'base64')); } catch (e) {
-          if (e?.landed === false) { log('x402.failed', { message_id: id, tx: short(sig), why: String(e.message).slice(0, 80) }); return need('SETTLE_FAILED'); }
-          uncertain.set(id, sig);
+          // review #2: "already processed" = this verified tx may have landed by another route -> check it, never drop it
+          if (e?.alreadyProcessed && typeof status === 'function' && (await status(sig).catch(() => 'unknown')) === 'landed') return settleLanded(id, rec, sig, payer);
+          if (e?.landed === false) {
+            seenSigs.delete(sig); // review #3: a tx that surely failed is not kept forever (bounded memory; it cannot land later)
+            log('x402.failed', { message_id: id, tx: short(sig), why: String(e.message).slice(0, 80) });
+            return need('SETTLE_FAILED');
+          }
+          uncertain.set(id, { sig, at: nowMs() });
           log('x402.unconfirmed', { message_id: id, tx: short(sig) });
           return out(502, { error: 'SETTLE_UNCONFIRMED', transaction: sig });
         }
-        if (got !== sig) { uncertain.set(id, sig); return out(502, { error: 'SETTLE_UNCONFIRMED', transaction: sig }); }
-        const settled_usdc = formatUnits(amount, decimals);
-        try { await ledger.markSettled(id, { settled_tx: sig, settled_usdc }); } catch (e) {
-          // the USDC already moved: lock the message so Pasaje is never billed twice; operator reconciles by signature
-          uncertain.set(id, sig);
-          log('x402.unrecorded', { message_id: id, tx: short(sig), why: String(e.message).slice(0, 80) });
-          return out(502, { error: 'SETTLE_UNRECORDED', transaction: sig });
-        }
-        log('x402.settled', { message_id: id, tx: short(sig), usdc: settled_usdc });
-        const resp = { success: true, transaction: sig, network, payer };
-        return out(200, { ok: true, message_id: id, settled_tx: sig, settled_usdc, network },
-          { 'X-PAYMENT-RESPONSE': Buffer.from(JSON.stringify(resp)).toString('base64') });
+        if (got !== sig) { uncertain.set(id, { sig, at: nowMs() }); return out(502, { error: 'SETTLE_UNCONFIRMED', transaction: sig }); }
+        // the USDC moved: settleLanded locks the message (unrecorded) if the ledger write fails, so Pasaje is never billed twice
+        return settleLanded(id, rec, sig, payer);
       } finally { inflight.delete(id); }
     },
   };
@@ -234,25 +260,38 @@ export function x402ConfigFromEnv(env = process.env) {
 
 /** Production `send`: JSON-RPC sendTransaction (preflight on) + poll getSignatureStatuses until confirmed.
  *  Throws with landed:false when the tx surely did not move funds (RPC/preflight error, tx error); a timeout is uncertain. */
-export function rpcSender({ rpcUrl, fetchImpl = globalThis.fetch, timeoutMs = 30_000, pollMs = 500 }) {
+export function rpcSender({ rpcUrl, fetchImpl = globalThis.fetch, timeoutMs = 30_000, pollMs = 500, requestTimeoutMs = 8_000 }) {
   if (!/^https?:\/\//.test(String(rpcUrl))) throw new Error('rpcSender: http(s) RPC URL required');
   if (/mainnet/i.test(rpcUrl)) throw new Error('rpcSender: refusing a mainnet RPC (devnet/local only)');
   let id = 0;
   const rpc = async (method, params) => {
-    const r = await fetchImpl(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
+    const r = await fetchImpl(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }), signal: AbortSignal.timeout(requestTimeoutMs) });
+    if (r.ok === false) throw new Error(`RPC_HTTP_${r.status}`);
     return r.json();
   };
-  return async (bytes) => {
-    const sent = await rpc('sendTransaction', [Buffer.from(bytes).toString('base64'), { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]);
+  const send = async (bytes) => {
+    let sent;
+    try { sent = await rpc('sendTransaction', [Buffer.from(bytes).toString('base64'), { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
+    catch (e) { throw new Error(`RPC_UNREACHABLE: ${String(e.message).slice(0, 60)}`); } // unknown: may have reached the leader
+    if (sent.error && /already ?(been )?processed/i.test(String(sent.error.message))) throw Object.assign(new Error('ALREADY_PROCESSED'), { alreadyProcessed: true, landed: false });
     if (sent.error || typeof sent.result !== 'string') throw Object.assign(new Error(`RPC_REJECTED: ${String(sent.error?.message ?? 'no signature').slice(0, 80)}`), { landed: false });
     const sig = sent.result;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const st = (await rpc('getSignatureStatuses', [[sig], { searchTransactionHistory: false }]))?.result?.value?.[0];
+      let st = null;
+      try { st = (await rpc('getSignatureStatuses', [[sig], { searchTransactionHistory: true }]))?.result?.value?.[0]; } catch { /* transient: keep polling */ }
       if (st?.err) throw Object.assign(new Error('TX_FAILED'), { landed: false });
       if (st && ['confirmed', 'finalized'].includes(st.confirmationStatus)) return sig;
       await new Promise((ok) => setTimeout(ok, pollMs));
     }
     throw new Error('CONFIRM_TIMEOUT');
   };
+  /** 'landed' | 'failed' | 'unknown' for the settler's reconciliation. */
+  send.status = async (sig) => {
+    const st = (await rpc('getSignatureStatuses', [[sig], { searchTransactionHistory: true }]))?.result?.value?.[0];
+    if (!st) return 'unknown';
+    if (st.err) return 'failed';
+    return ['confirmed', 'finalized'].includes(st.confirmationStatus) ? 'landed' : 'unknown';
+  };
+  return send;
 }
