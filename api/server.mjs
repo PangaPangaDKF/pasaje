@@ -16,6 +16,8 @@ import { bridgeProviderRail } from "./src/rails/bridge-provider.mjs";
 import { pollarRail, solanaTransferVerifier } from "./src/rails/pollar.mjs";
 import { SIGNATURE_HEADER } from "./src/hmac.mjs";
 import { logger } from "./src/redact.mjs";
+import { createOffline } from "./src/offline.mjs";
+import { parseQrPayload } from "./src/offline-builder.mjs";
 
 export const MAX_BODY = 8192;
 const log = logger("pasaje-api");
@@ -32,7 +34,7 @@ async function readRaw(req) {
 }
 const parseJson = (raw) => { try { return JSON.parse(raw.toString("utf8") || "{}"); } catch { throw new ApiError("BAD_JSON", 400, "body is not JSON"); } };
 
-export function makeServer({ intents, rails, relayer, operator }) {
+export function makeServer({ intents, rails, relayer, operator, offline }) {
   const send = (res, status, body) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*",
       "access-control-allow-headers": `content-type, ${SIGNATURE_HEADER}`, "access-control-allow-methods": "GET, POST, OPTIONS" });
@@ -43,6 +45,19 @@ export function makeServer({ intents, rails, relayer, operator }) {
     ["GET", /^\/plans$/, async () => intents.plansInfo()],
     ["POST", /^\/buy\/intent$/, async (_m, raw) => intents.buyIntent(parseJson(raw))],
     ["GET", /^\/pay\/status\/([^/]+)$/, async (m) => intents.payStatus(decodeURIComponent(m[1]))],
+    // OFFLINE (durable nonce + partial signing): setup K slots, read them, redeem an offline-signed fare
+    ["POST", /^\/offline\/setup$/, async (_m, raw) => offline.setup(parseJson(raw))],
+    ["GET", /^\/offline\/slots\/([^/]+)$/, async (m) => offline.slots(decodeURIComponent(m[1]))],
+    ["POST", /^\/offline\/redeem$/, async (_m, raw) => {
+      const b = parseJson(raw);
+      return offline.redeem({ owner: b.owner, unit: b.unit, k: b.k, signature: b.signature, channel: b.channel === "sms" ? "sms" : "api" });
+    }],
+    // the DRIVER's page scans the rider's signed QR (made offline) and relays it here; same verification as SMS
+    ["POST", /^\/driver\/relay-qr$/, async (_m, raw) => {
+      const p = parseQrPayload(parseJson(raw).payload);
+      if (!p) throw new ApiError("BAD_QR", 400, "QR de pago offline inválido");
+      return offline.redeem({ ...p, channel: "driver-qr" });
+    }],
     ["GET", /^\/units\/([^/]+)$/, async (m) => intents.unitInfo(decodeURIComponent(m[1]))],
     ["GET", /^\/pass\/([^/]+)$/, async (m) => intents.passInfo(decodeURIComponent(m[1]))],
     ["POST", /^\/pay\/intent$/, async (_m, raw) => intents.payIntent(parseJson(raw))],
@@ -89,7 +104,8 @@ export function makeServer({ intents, rails, relayer, operator }) {
 
 export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = null, live = process.env.PASAJE_LIVE === "1", send = null, dataDir = process.env.PASAJE_DATA_DIR || DEFAULT_DATA_DIR, nowS, verifyTx = null }) {
   const operator = createOperator({ keypair: operatorKeypair, reader, send, live, ledger: creditLedger(dataDir ? path.join(dataDir, "rail-credits.jsonl") : null) });
-  const intents = createIntentService({ reader, relayer, ...(nowS ? { nowS } : {}) });
+  const offline = createOffline({ reader, relayer, file: dataDir ? path.join(dataDir, "offline-slots.json") : null });
+  const intents = createIntentService({ reader, relayer, offline, ...(nowS ? { nowS } : {}) });
   const rails = createRailRegistry([
     solanaDirectRail({ reader, relayer }),
     cocoUsdcRail({ reader, operator, nowS }),
@@ -97,7 +113,7 @@ export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = n
     bridgeProviderRail({ operator, ...(nowS ? { nowS } : {}) }),
     pollarRail({ reader, operator, verifyTx, nowS }),
   ]);
-  return { intents, rails, relayer, operator };
+  return { intents, rails, relayer, operator, offline };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
