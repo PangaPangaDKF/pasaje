@@ -1,0 +1,16 @@
+{
+  "name": "pasaje-api",
+  "private": true,
+  "type": "module",
+  "description": "Pasaje API: fare balance, pay intents (Solana + Coco/EVM), rail adapters.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0",
+    "@solana/web3.js": "1.98.4"
+  }
+}
