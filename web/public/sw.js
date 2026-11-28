@@ -2,9 +2,9 @@
 // 1) App shell cache so the rider page opens with NO internet (offline fares are signed on the phone).
 //    - /_next/static/* and icons: cache-first (content-hashed files never change).
 //    - page navigations: network-first; on failure serve the cached copy of that page, else the cached "/".
-//    - API / notifier / RPC calls (other origins) are NEVER cached: money screens must read live data.
+//    - API / notifier / RPC calls (other origins, or the same-origin /psj/* proxy) are NEVER cached: money screens must read live data.
 // 2) System notifications for the driver page (registration.showNotification) + focus the tab on tap.
-const SHELL = "pasaje-shell-v2";
+const SHELL = "pasaje-shell-v3";
 const PRECACHE = ["/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -21,6 +21,7 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // API, notifier, RPC: always live
+  if (url.pathname.startsWith("/psj/")) return; // same-origin proxy to the API / notifier / soporte: always live
   if (url.pathname.startsWith("/_next/static/") || url.pathname === "/icon.svg" || url.pathname === "/manifest.webmanifest") {
     e.respondWith(
       caches.match(req).then(

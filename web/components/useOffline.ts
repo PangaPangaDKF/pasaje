@@ -1,6 +1,7 @@
 "use client";
 // Offline state for the rider: connectivity (navigator.onLine, or ?offline=1 forced for the demo video), the cached
-// offline kit (nonce slots + unit templates) and how many offline fares are left on this phone.
+// offline kit (durable-nonce slots from POST /offline/setup + the unit list with payout accounts from GET /units) and
+// how many offline fares are left on this phone.
 import { useCallback, useEffect, useState } from "react";
 import { ed25519 } from "@noble/curves/ed25519";
 import type { Keypair } from "@solana/web3.js";
@@ -8,7 +9,7 @@ import { API_BASE } from "@/lib/config";
 import { pasajeApi } from "@/lib/api";
 import { messageFor } from "@/lib/errors";
 import { b58encode } from "@/lib/base58";
-import { availableSlots, loadKit, markUsed, saveKit, setupMessage, usedSlots, type OfflineKit } from "@/lib/offline";
+import { availableSlots, loadKit, markUsed, saveKit, setupMessage, usedSlots, type OfflineKit, type OfflineSlot } from "@/lib/offline";
 
 function store(): Storage | null {
   try {
@@ -39,7 +40,7 @@ export function useOnline(): { online: boolean; forced: boolean } {
 export function useOfflineKit(device: Keypair | null) {
   const owner = device?.publicKey.toBase58() ?? null;
   const [kit, setKit] = useState<OfflineKit | null>(null);
-  const [used, setUsed] = useState<number[]>([]);
+  const [used, setUsed] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,20 +56,25 @@ export function useOfflineKit(device: Keypair | null) {
   }, [owner]);
   useEffect(reload, [reload]);
 
-  /** Online, once: ask the API for K durable-nonce slots + unit templates; prove we hold the key. */
+  /** Online, once: K durable-nonce slots (signed challenge proves we hold the key) + the units and their payout accounts. */
   const prepare = useCallback(
-    async (phone?: string) => {
+    async () => {
       if (!device || !owner) return;
       setBusy(true);
       setError(null);
       try {
+        const api = pasajeApi(API_BASE);
         const ts = Math.floor(Date.now() / 1000);
         const proof = b58encode(ed25519.sign(new TextEncoder().encode(setupMessage(owner, ts)), device.secretKey.slice(0, 32)));
-        const k = await pasajeApi(API_BASE).offlineSetup({ owner, ts, proof, ...(phone ? { phone } : {}) });
+        const k = await api.offlineSetup({ owner, ts, proof });
         if (k.owner !== owner) throw new Error("la API devolvió turnos de otra billetera");
+        const units = (await api.units()).filter((u) => u.active !== false && u.driver_token).map((u) => ({ name: u.name, route: u.route, driver_token: u.driver_token! }));
+        if (!units.length) throw new Error("no hay unidades activas para pagar sin internet");
         const s = store();
         if (!s) throw new Error("este navegador no deja guardar datos; el modo sin internet no funcionará");
-        saveKit(s, { ...k, prepared_at: k.prepared_at ?? new Date().toISOString() });
+        const kit: OfflineKit = { owner, program: k.program, relayer: k.relayer, treasury: k.treasury, cluster: k.cluster, slots: k.slots, units, prepared_at: new Date().toISOString(),
+          ...(k.sms_number ? { sms_number: k.sms_number } : {}), ...(k.sms_cost_bs ? { sms_cost_bs: k.sms_cost_bs } : {}) };
+        saveKit(s, kit);
         reload();
       } catch (e) {
         setError(messageFor(e));
@@ -80,9 +86,9 @@ export function useOfflineKit(device: Keypair | null) {
   );
 
   const consume = useCallback(
-    (k: number) => {
+    (slot: OfflineSlot) => {
       const s = store();
-      if (s && owner) markUsed(s, owner, k);
+      if (s && owner) markUsed(s, owner, slot);
       reload();
     },
     [owner, reload],

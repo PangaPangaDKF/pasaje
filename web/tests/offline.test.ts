@@ -1,85 +1,71 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Keypair, Message, PublicKey, Transaction } from "@solana/web3.js";
+import { Keypair, VersionedMessage } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
 import {
-  buildOfflineMessage, signOffline, smsBody, parseSmsBody, qrPayload, parseQrPayload, isGsm7Safe, smsHref, SMS_MAX,
-  availableSlots, saveKit, loadKit, markUsed, usedSlots, findUnit, checkTemplate, offlineCountText, type OfflineKit,
+  buildOfflineMessage, fareInput, signOffline, smsBody, parseSmsBody, qrPayload, parseQrPayload, isGsm7Safe, smsHref, SMS_MAX,
+  availableSlots, saveKit, loadKit, markUsed, usedSlots, findUnit, offlineCountText, type OfflineKit,
 } from "../lib/offline.ts";
 import { b58encode, b58decode } from "../lib/base58.ts";
 import { createDeviceKey, loadDeviceKey } from "../lib/device-key.ts";
 
-const PROGRAM = new PublicKey("27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn").toBase58();
+const PROGRAM = "27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn";
 const rider = Keypair.generate();
-const relayer = Keypair.generate().publicKey.toBase58();
 const pk = () => Keypair.generate().publicKey.toBase58();
+const relayer = pk();
 
 function kitFor(owner = rider.publicKey.toBase58()): OfflineKit {
   return {
-    owner, program: PROGRAM, relayer, sms_number: "2777",
-    slots: [1, 2, 3].map((k) => ({ k, nonce_account: pk(), nonce_value: pk() })),
-    units: [{ name: "Unidad 14", route: "Petare–Chacao", fare_ix: { program_id: PROGRAM, keys: [{ pubkey: owner, is_signer: true, is_writable: false }, { pubkey: pk(), is_signer: false, is_writable: true }], data_b64: Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 1, 0, 0, 0, 0, 0, 0, 0]).toString("base64") } }],
+    owner, program: PROGRAM, relayer, treasury: pk(), sms_number: "2525",
+    slots: [0, 1, 2].map((k) => ({ k, address: pk(), value: pk() })),
+    units: [{ name: "Unidad 14", route: "Petare–Chacao", driver_token: pk() }],
   };
 }
-
 function mem() {
   const m = new Map<string, string>();
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
 }
 
-test("phone signs offline; server rebuilds IDENTICAL bytes and the signature verifies (fee payer = relayer, ix0 = AdvanceNonce)", () => {
+test("phone signs offline: v0 message, fee payer = relayer, ix0 = AdvanceNonce, blockhash = nonce value; other slot != same message", () => {
   const kit = kitFor();
   const unit = findUnit(kit, "unidad   14")!;
   const { message, signature } = signOffline(kit, kit.slots[0], unit, rider);
-  const server = buildOfflineMessage(kit, kit.slots[0], unit.fare_ix);
-  assert.deepEqual(Buffer.from(server), Buffer.from(message));
-  assert.equal(ed25519.verify(signature, server, rider.publicKey.toBytes()), true);
-  const tx = Transaction.populate(Message.from(Buffer.from(server)));
-  assert.equal(tx.feePayer?.toBase58(), relayer);
-  assert.equal(tx.instructions[0].programId.toBase58(), "11111111111111111111111111111111");
-  assert.equal(tx.recentBlockhash, kit.slots[0].nonce_value);
-  // a different slot (nonce) is a different message: the old signature does not verify there
-  assert.equal(ed25519.verify(signature, buildOfflineMessage(kit, kit.slots[1], unit.fare_ix), rider.publicKey.toBytes()), false);
+  assert.equal(ed25519.verify(b58decode(signature)!, message, rider.publicKey.toBytes()), true);
+  const m = VersionedMessage.deserialize(message);
+  assert.equal(m.version, 0);
+  assert.equal(m.staticAccountKeys[0].toBase58(), relayer);
+  assert.equal(m.staticAccountKeys[1].toBase58(), kit.owner);
+  assert.equal(m.recentBlockhash, kit.slots[0].value);
+  assert.equal(m.staticAccountKeys[m.compiledInstructions[0].programIdIndex].toBase58(), "11111111111111111111111111111111");
+  const other = buildOfflineMessage(fareInput(kit, kit.slots[1], unit));
+  assert.equal(ed25519.verify(b58decode(signature)!, other, rider.publicKey.toBytes()), false);
+  assert.throws(() => signOffline(kitFor(pk()), kit.slots[0], unit, rider), /no es la dueña/);
+  assert.equal(findUnit(kit, "Unidad 99"), null);
 });
 
-test("templates asking for other signers, or another program, are refused before signing", () => {
-  const kit = kitFor();
-  const bad = structuredClone(kit.units[0].fare_ix);
-  bad.keys.push({ pubkey: pk(), is_signer: true, is_writable: false });
-  assert.throws(() => checkTemplate(kit, bad), /firmas que no son tuyas/);
-  assert.throws(() => checkTemplate(kit, { ...kit.units[0].fare_ix, program_id: pk() }), /programa/);
-  assert.throws(() => signOffline(kitFor(pk()), kit.slots[0], kitFor(pk()).units[0], rider), /no es la dueña/);
-});
-
-test("SMS body round trip: PSJ <unidad> <k> <firma>, ONE SMS (<= 160), GSM-7 safe, sms: link", () => {
+test("SMS body: PSJ <unidad normalizada> <k> <firma>, ONE SMS (<= 160), GSM-7 safe, sms: link", () => {
   const kit = kitFor();
   const { signature } = signOffline(kit, kit.slots[2], kit.units[0], rider);
-  const body = smsBody("Unidad 14", 3, signature);
-  assert.match(body, /^PSJ 14 3 [1-9A-HJ-NP-Za-km-z]{64,88}$/);
+  const body = smsBody("Unidad 14", 2, signature);
+  assert.match(body, /^PSJ unidad 14 2 [1-9A-HJ-NP-Za-km-z]{86,88}$/);
   assert.ok(body.length <= SMS_MAX, `length ${body.length}`);
   assert.equal(isGsm7Safe(body), true);
-  const back = parseSmsBody(body)!;
-  assert.equal(back.unit, "14");
-  assert.equal(back.k, 3);
-  assert.deepEqual(Buffer.from(back.signature), Buffer.from(signature));
-  // worst case: longest unit slug (32) + two-digit slot still fits one SMS
-  const worst = smsBody("a".repeat(32), 99, new Uint8Array(64).fill(255));
+  assert.deepEqual(parseSmsBody(body), { unit: "unidad 14", k: 2, signature });
+  const worst = smsBody("a".repeat(32), 4, b58encode(new Uint8Array(64).fill(255)));
   assert.ok(worst.length <= SMS_MAX, `worst ${worst.length}`);
-  assert.equal(smsHref("2777", "PSJ 14 1 x"), "sms:2777?body=PSJ%2014%201%20x");
+  assert.equal(smsHref("2525", "PSJ 14 1 x"), "sms:2525?body=PSJ%2014%201%20x");
   assert.equal(parseSmsBody("PSJ 14 1 0OIl"), null);
   assert.equal(parseSmsBody("hola"), null);
 });
 
-test("signed QR payload round trip carries the owner; junk is refused", () => {
+test("signed QR payload carries the owner; junk is refused", () => {
   const kit = kitFor();
   const { signature } = signOffline(kit, kit.slots[0], kit.units[0], rider);
   const q = qrPayload(kit.owner, "Unidad 14", 1, signature);
-  const p = parseQrPayload(q)!;
-  assert.equal(p.owner, kit.owner);
-  assert.equal(p.unit, "14");
-  assert.equal(p.k, 1);
-  assert.deepEqual(Buffer.from(p.signature), Buffer.from(signature));
+  assert.ok(q.startsWith(`PSJ1.${kit.owner}.unidad_14.1.`));
+  assert.deepEqual(parseQrPayload(q), { owner: kit.owner, unit: "unidad 14", k: 1, signature });
   assert.equal(parseQrPayload(q.replace("PSJ1", "PSJ2")), null);
+  assert.equal(parseQrPayload(q.replace(".1.", ".7.")), null, "k must be < 5");
   assert.equal(parseQrPayload("https://pasaje.app/pagar/14"), null);
 });
 
@@ -89,19 +75,22 @@ test("base58 round trip incl. leading zeros", () => {
   assert.equal(b58decode("0OIl"), null);
 });
 
-test("local cache: K slots, used ones disappear, a new setup resets; count text", () => {
+test("local cache: slots signed here disappear, a renewed slot (new value) or a new setup is usable again; count text", () => {
   const s = mem();
   const kit = kitFor();
-  kit.slots[1].used = true; // server says consumed on chain
   saveKit(s, kit);
   assert.equal(loadKit(s, kit.owner)!.slots.length, 3);
-  assert.deepEqual(availableSlots(kit, usedSlots(s, kit.owner)).map((x) => x.k), [1, 3]);
-  markUsed(s, kit.owner, 1);
-  markUsed(s, kit.owner, 1);
-  assert.deepEqual(usedSlots(s, kit.owner), [1]);
-  assert.deepEqual(availableSlots(kit, usedSlots(s, kit.owner)).map((x) => x.k), [3]);
+  markUsed(s, kit.owner, kit.slots[0]);
+  markUsed(s, kit.owner, kit.slots[0]);
+  assert.equal(usedSlots(s, kit.owner).length, 1);
+  assert.deepEqual(availableSlots(kit, usedSlots(s, kit.owner)).map((x) => x.k), [1, 2]);
+  const renewed = { ...kit, slots: kit.slots.map((x) => (x.k === 0 ? { ...x, value: pk() } : x)) };
+  assert.deepEqual(availableSlots(renewed, usedSlots(s, kit.owner)).map((x) => x.k), [0, 1, 2]);
   saveKit(s, kitFor());
   assert.deepEqual(usedSlots(s, kit.owner), []);
+  // an old-format kit (no treasury / driver tokens) is ignored: the rider prepares again
+  s.setItem(`pasaje:offline-kit:${kit.owner}`, JSON.stringify({ ...kit, treasury: undefined }));
+  assert.equal(loadKit(s, kit.owner), null);
   assert.equal(offlineCountText(2), "Pagos offline disponibles: 2");
 });
 

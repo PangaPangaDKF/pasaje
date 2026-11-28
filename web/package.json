@@ -3,18 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Pasaje MVP web app: rider (buy plan, pay by QR) + driver (QR, live fares). Talks only to the Pasaje API and notifier.",
+  "description": "Pasaje web app: rider (buy plan, pay by QR, offline by SMS/QR) + driver (QR, live fares). Talks only to the real Pasaje API, notifier and soporte.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts tests/*.test.mjs",
-    "demo:stack": "node scripts/demo-stack.mjs"
+    "test": "node --test tests/*.test.ts tests/*.test.mjs"
   },
   "dependencies": {
     "@cocowallet/miniapp-sdk": "0.15.0",
     "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0",
     "@solana-mobile/wallet-standard-mobile": "0.7.1",
     "@solana/wallet-adapter-base": "0.9.27",
     "@solana/wallet-adapter-phantom": "0.9.28",

@@ -1,7 +1,7 @@
 // The ONLY way the web talks to the chain: the Pasaje API and the notifier. No program instructions are built here.
 import { PasajeError } from "./errors.ts";
 import type { Quote } from "./format.ts";
-import type { OfflineKit } from "./offline.ts";
+import type { OfflineSlot } from "./offline.ts";
 import { unitListFrom, type UnitChoice } from "./units.ts";
 
 export interface PassInfo {
@@ -14,6 +14,7 @@ export interface PassInfo {
   price_per_fare: string | null;
   price_per_fare_usdc?: string;
   rides_total: string;
+  offline_slots?: number;
 }
 export interface UnitInfo {
   unit: string;
@@ -21,8 +22,9 @@ export interface UnitInfo {
   name: string;
   route: string;
   driver: string;
+  driver_token?: string;
   active: boolean;
-  rides_total: string;
+  fares_collected?: string;
 }
 export interface Rail {
   id: string;
@@ -42,6 +44,7 @@ export interface Health {
   simulated_chain?: boolean;
 }
 export interface PayIntent {
+  reference?: string; // Solana Pay reference (read-only account in the tx) -> GET /pay/status/:reference
   ref?: string;
   unit: string;
   unit_name: string;
@@ -77,9 +80,23 @@ export interface EvmIntent {
 }
 export interface PayStatus {
   reference: string;
-  status: string; // pending | confirmed | finalized | failed
+  status: string; // pending | confirmed | finalized | failed (derived from the API's {paid, onchain})
   signature?: string;
   simulated?: boolean;
+}
+interface RawPayStatus {
+  reference: string;
+  found?: boolean;
+  paid?: boolean;
+  signature?: string | null;
+  onchain?: { signature: string; confirmation: string | null; err: unknown } | null;
+  status?: string;
+  simulated?: boolean;
+}
+/** GET /pay/status body -> {status}: the API answers {found, paid, signature, onchain:{confirmation, err}}. */
+export function toPayStatus(r: RawPayStatus): PayStatus {
+  const status = r.status ?? (r.onchain?.err ? "failed" : r.paid ? r.onchain?.confirmation || "confirmed" : "pending");
+  return { reference: r.reference, status, ...(r.signature ? { signature: r.signature } : {}), ...(r.simulated ? { simulated: true } : {}) };
 }
 export interface CocoOrder {
   id: string;
@@ -90,13 +107,33 @@ export interface CocoOrder {
   aviso?: string;
   quote: Quote;
 }
+/** POST /driver/relay-qr and /offline/redeem answer (api/src/offline.mjs redeem). */
 export interface RedeemResult {
   ok: boolean;
+  owner?: string;
+  unit?: string; // normalized unit name
+  k?: number;
+  channel?: string;
   signature?: string;
+  explorer?: string;
+  fares_left?: string | null;
+  mensaje?: string | null;
+  offline_slots?: number;
+  duplicate?: boolean;
   simulated?: boolean;
-  unit_name?: string;
-  fares_after?: string;
-  status?: string;
+}
+
+/** POST /offline/setup and GET /offline/slots/:owner answer. */
+export interface OfflineSetup {
+  owner: string;
+  program: string;
+  relayer: string;
+  treasury: string;
+  cluster?: string;
+  sms_number?: string;
+  sms_cost_bs?: string;
+  created?: number;
+  slots: OfflineSlot[];
 }
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -144,12 +181,13 @@ export function pasajeApi(base: string, fetchImpl: FetchLike = fetch) {
     /** Coco: pay intent kind 1 -> exact personal_sign message; then /pay/evm. */
     payIntentEvm: (unit: string, owner: string, fares = 1) => post<EvmIntent>("/pay/intent", { unit, owner, kind: 1, fares }),
     payEvm: (intent_id: string, signature: string) => post<{ ok: boolean; fares_after?: string; relayer?: RelayResult }>("/pay/evm", { intent_id, signature }),
-    payStatus: (reference: string) => call<PayStatus>(base, `/pay/status/${encodeURIComponent(reference)}`, {}, fetchImpl),
+    payStatus: async (reference: string) => toPayStatus(await call<RawPayStatus>(base, `/pay/status/${encodeURIComponent(reference)}`, {}, fetchImpl)),
     cocoOrder: (owner: string, fares: number) => post<CocoOrder>("/rails/coco-usdc/order", { owner, kind: 1, fares }),
     orderStatus: (rail: string, id: string) => call<{ id: string; status: string }>(base, `/rails/${encodeURIComponent(rail)}/order/${encodeURIComponent(id)}`, {}, fetchImpl),
-    offlineSetup: (body: { owner: string; ts: number; proof: string; phone?: string }) => post<OfflineKit>("/offline/setup", body),
-    offlineSlots: (owner: string) => call<OfflineKit>(base, `/offline/slots/${encodeURIComponent(owner)}`, {}, fetchImpl),
-    offlineRedeem: (payload: string) => post<RedeemResult>("/offline/redeem", { payload }),
+    offlineSetup: (body: { owner: string; ts: number; proof: string }) => post<OfflineSetup>("/offline/setup", body),
+    offlineSlots: (owner: string) => call<OfflineSetup>(base, `/offline/slots/${encodeURIComponent(owner)}`, {}, fetchImpl),
+    /** The DRIVER's page relays the rider's signed offline QR; the API verifies the rider signature, co-signs, submits. */
+    relayQr: (payload: string) => post<RedeemResult>("/driver/relay-qr", { payload }),
     health: () => call<Health>(base, "/health", {}, fetchImpl),
     pass: (owner: string) => call<PassInfo>(base, `/pass/${encodeURIComponent(owner)}`, {}, fetchImpl),
     unit: (name: string) => call<UnitInfo>(base, `/units/${encodeURIComponent(name)}`, {}, fetchImpl),

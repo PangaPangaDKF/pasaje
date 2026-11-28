@@ -1,5 +1,5 @@
 // Support bubble: public/soporte-widget.js is the soporte/ widget, included lazily on rider + driver pages with
-// data-api from NEXT_PUBLIC_PASAJE_SOPORTE (default http://localhost:8792), and a bot that is DOWN never breaks the page.
+// data-api from NEXT_PUBLIC_PASAJE_SOPORTE (default http://localhost:8793), and a bot that is DOWN never breaks the page.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -16,18 +16,18 @@ test("public/soporte-widget.js is the soporte widget, unmodified", { skip: exist
   assert.equal(src("public/soporte-widget.js"), readFileSync(widgetSrc, "utf8"));
 });
 
-test("bubble include: lazy next/script with data-api = NEXT_PUBLIC_PASAJE_SOPORTE (default :8792)", async () => {
+test("bubble include: lazy next/script with data-api = NEXT_PUBLIC_PASAJE_SOPORTE (default :8793)", async () => {
   const b = src("components/SoporteBubble.tsx");
   assert.match(b, /import Script from "next\/script"/);
   assert.match(b, /SOPORTE_SCRIPT = "\/soporte-widget\.js"/);
   assert.match(b, /<Script id="pasaje-soporte" src=\{SOPORTE_SCRIPT\} data-api=\{SOPORTE_BASE\} strategy="lazyOnload"/, "loads after the page, never blocking it");
   const cfg = src("lib/config.ts");
-  assert.match(cfg, /export const SOPORTE_BASE = \(process\.env\.NEXT_PUBLIC_PASAJE_SOPORTE \|\| "http:\/\/localhost:8792"\)/);
+  assert.match(cfg, /export const SOPORTE_BASE = \(process\.env\.NEXT_PUBLIC_PASAJE_SOPORTE \|\| "http:\/\/localhost:8793"\)/);
   const saved = process.env.NEXT_PUBLIC_PASAJE_SOPORTE;
   const fresh = async (tag: string) => ((await import(`${new URL("../lib/config.ts", import.meta.url).href}?${tag}`)) as { SOPORTE_BASE: string }).SOPORTE_BASE;
   try {
     delete process.env.NEXT_PUBLIC_PASAJE_SOPORTE;
-    assert.equal(await fresh("default"), "http://localhost:8792");
+    assert.equal(await fresh("default"), "http://localhost:8793");
     process.env.NEXT_PUBLIC_PASAJE_SOPORTE = "https://soporte.example/";
     assert.equal(await fresh("env"), "https://soporte.example");
   } finally {

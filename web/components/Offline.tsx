@@ -12,7 +12,6 @@ type KitState = ReturnType<typeof useOfflineKit>;
 
 /** "Preparar pago sin internet" screen (online): prepare/renew the offline slots + "Pagos offline disponibles: K". */
 export function OfflinePanel({ signer, off, onUseDevice }: { signer: Signer; off: KitState; onUseDevice: () => void }) {
-  const [phone, setPhone] = useState("");
   if (signer.kind === "coco") {
     return (
       <section className="card card--quiet">
@@ -40,15 +39,11 @@ export function OfflinePanel({ signer, off, onUseDevice }: { signer: Signer; off
       {off.kit ? (
         <p className="muted small">
           {offlineCountText(k)}. Sin datos, escanea el QR de la unidad y envía un SMS (o muestra tu QR al chofer).
-          {off.kit.simulated ? " · servidor en modo demo" : ""}
         </p>
       ) : (
         <p className="muted small">Prepara tus pagos mientras tienes internet. Después pagas sin datos, con un SMS desde tu saldo.</p>
       )}
-      {!off.kit ? (
-        <input className="input" inputMode="tel" placeholder="Tu teléfono para SMS (opcional)" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
-      ) : null}
-      <button className="btn btn--secondary btn--block" type="button" disabled={off.busy} onClick={() => off.prepare(phone.trim() || undefined)}>
+      <button className="btn btn--secondary btn--block" type="button" disabled={off.busy} onClick={() => off.prepare()}>
         {off.busy ? "Preparando…" : off.kit ? "Renovar pagos sin internet" : "Preparar pagos sin internet"}
       </button>
       {off.error ? <p className="note note--bad">{off.error}</p> : null}
@@ -64,7 +59,7 @@ export function OfflinePay({ unitName, kit, available, device, onConsume, onClos
   kit: OfflineKit;
   available: OfflineSlot[];
   device: Keypair;
-  onConsume: (k: number) => void;
+  onConsume: (slot: OfflineSlot) => void;
   onClose: () => void;
 }) {
   const [view, setView] = useState<"sms" | "qr">("sms");
@@ -87,7 +82,7 @@ export function OfflinePay({ unitName, kit, available, device, onConsume, onClos
   function consumeOnce() {
     if (state.s === "signed" && !consumed) {
       setConsumed(true);
-      onConsume(state.slot.k);
+      onConsume(state.slot);
     }
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps

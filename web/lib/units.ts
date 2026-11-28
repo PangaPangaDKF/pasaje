@@ -6,6 +6,7 @@ export interface UnitChoice {
   name: string;
   route?: string;
   active?: boolean;
+  driver_token?: string; // payout account: cached for offline fares (the program checks it against the unit)
 }
 
 /** GET /units body -> clean list. Accepts `[...]` or `{units: [...]}`; drops junk and duplicates (same normalized name). */
@@ -22,7 +23,9 @@ export function unitListFrom(body: unknown): UnitChoice[] {
     seen.add(key);
     const route = (u as { route?: unknown }).route;
     const active = (u as { active?: unknown }).active;
-    out.push({ name, ...(typeof route === "string" && route ? { route } : {}), ...(typeof active === "boolean" ? { active } : {}) });
+    const dt = (u as { driver_token?: unknown }).driver_token;
+    out.push({ name, ...(typeof route === "string" && route ? { route } : {}), ...(typeof active === "boolean" ? { active } : {}),
+      ...(typeof dt === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(dt) ? { driver_token: dt } : {}) });
   }
   return out;
 }
