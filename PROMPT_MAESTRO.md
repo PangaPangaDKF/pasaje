@@ -119,3 +119,9 @@ SMS offline, coros de lucha, x402, liquidity = after the MVP. Then: video + pitc
   transfers. At scale, stablecoin rails + efficiency open the door to public/private financing.
 - MVP focus (owner): sell the WORKING idea and the use of Solana tech/tools; do not argue business-model math in the
   MVP, pitch or video. Do not invent doubts about the idea; flag only real technical blockers.
+
+## OFFLINE DESIGN UPDATE 2026-11-27 (owner) — partial signing + durable nonce + SMS (see OFFLINE_FIRMA_PARCIAL.md)
+Product point 6 becomes: the rider's phone signs the fare OFFLINE (Solana partial signing; durable nonce prepared
+online; fee payer = relayer fixed before signing), sends `PSJ <unidad> <k> <firma>` in ONE SMS paid from saldo; the
+backend rebuilds the identical message, verifies the rider's signature, co-signs as fee payer and submits. The
+delegate/PIN SMS path remains only as fallback.
