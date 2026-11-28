@@ -49,11 +49,11 @@ sysvar and requires: eth address == pass owner, signed bytes exactly equal to
 
 ```
 "\x19Ethereum Signed Message:\n" + <payload byte length, decimal> + payload
-pay_fare_evm:         PASAJE v1|<program id>|<pass pda>|<unit pda>|<fares>|<nonce>|<expiry>
-set_sms_delegate_evm: PASAJE v1|<program id>|<pass pda>|SMS|<delegate>|<max_fares_per_day>|<nonce>|<expiry>
+pay_fare_evm:         PASAJE v1|<cluster>|<program id>|<pass pda>|<unit pda>|<fares>|<nonce>|<expiry>
+set_sms_delegate_evm: PASAJE v1|<cluster>|<program id>|<pass pda>|SMS|<delegate>|<max_fares_per_day>|<nonce>|<expiry>
 ```
 
-(keys in base58, numbers in decimal ASCII), `now <= expiry`, `nonce == pass.nonce` (then +1).
+(`<cluster>` = `Config.cluster` set at init, e.g. `devnet`: a signature for one cluster fails on another; keys in base58, numbers in decimal ASCII; CPI refused), `now <= expiry`, `nonce == pass.nonce` (then +1).
 This is what Coco `signMessage` (= `personal_sign`) produces. Client: `evmFareMessage()`,
 `evmSmsMessage()`, `secp256k1Ix()`, `builders().payFareEvmIxs()` in [`client/index.mjs`](client/index.mjs).
 `pay_fare_evm` costs ~39k CU.

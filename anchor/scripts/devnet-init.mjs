@@ -1,6 +1,6 @@
 // One-time devnet init for `pasaje` (NOT RUN YET: the program is not deployed — see ../DEPLOY.md).
 // Usage: node scripts/devnet-init.mjs <bs_per_usd e.g. 250.0000>
-// Wallet: ~/.config/solana/id.json (admin + rate authority + gas pool funder). Mint: devnet USDC.
+// Wallet: ~/.config/solana/id.json (admin + rate authority + gas pool funder; MUST be the program upgrade authority). Mint: devnet USDC.
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import { Connection, Keypair, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
@@ -26,7 +26,7 @@ const send = async (label, ixs) => {
 const treasury = (await getOrCreateAssociatedTokenAccount(conn, admin, C.DEVNET_USDC, admin.publicKey)).address;
 if (!(await conn.getAccountInfo(C.CONFIG))) {
   await send("init_config", [await b.initConfig(admin.publicKey, C.DEVNET_USDC, treasury, {
-    fareBsCents: 22_000, feeBps: 100, rateAuthority: admin.publicKey, maxRateAgeS: 26 * 3600,
+    fareBsCents: 22_000, feeBps: 100, rateAuthority: admin.publicKey, maxRateAgeS: 26 * 3600, cluster: "devnet",
   })]);
 }
 await send("set_rate", [await b.setRate(admin.publicKey, rateE4)]);

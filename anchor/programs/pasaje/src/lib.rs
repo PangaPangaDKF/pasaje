@@ -15,6 +15,7 @@
 //! reader pattern, checked math, error style.
 use anchor_lang::prelude::*;
 use solana_sha256_hasher::hash;
+use anchor_lang::solana_program::instruction::{get_stack_height, TRANSACTION_LEVEL_STACK_HEIGHT};
 use anchor_lang::solana_program::sysvar::instructions::{
     load_current_index_checked, load_instruction_at_checked,
 };
@@ -42,6 +43,16 @@ pub const MAX_FARES_PER_PACK: u32 = 1_000;
 pub const MAX_SMS_FARES_PER_DAY: u32 = 20;
 pub const MAX_NAME_LEN: usize = 32;
 pub const MAX_ROUTE_LEN: usize = 48;
+/// Max allowlisted unit registrars (bus cooperatives) besides the admin.
+pub const MAX_UNIT_REGISTRARS: usize = 8;
+/// Cluster tag bound into every EVM-signed message ("devnet", "localnet", "mainnet-beta"...).
+pub const MAX_CLUSTER_LEN: usize = 16;
+/// Max change of the rate per update without an admin override (25 %).
+pub const MAX_RATE_JUMP_BPS: u64 = 2_500;
+/// Min seconds between two rate updates.
+pub const MIN_RATE_INTERVAL_S: i64 = 60;
+/// Recent SMS fare_refs kept per pass for retry de-duplication.
+pub const SMS_REF_RING: usize = 4;
 
 #[program]
 pub mod pasaje {
@@ -56,9 +67,11 @@ pub mod pasaje {
         fee_bps: u16,
         rate_authority: Pubkey,
         max_rate_age_s: i64,
+        cluster: String,
     ) -> Result<()> {
         require!(fare_bs_cents > 0 && max_rate_age_s > 0, PasajeError::InvalidParam);
         require!(fee_bps <= MAX_FEE_BPS, PasajeError::FeeTooHigh);
+        check_cluster(&cluster)?;
         let c = &mut ctx.accounts.config;
         c.admin = ctx.accounts.admin.key();
         c.mint = ctx.accounts.mint.key();
@@ -71,6 +84,9 @@ pub mod pasaje {
         c.rail_operators = Vec::new();
         c.bump = ctx.bumps.config;
         c.vault_bump = ctx.bumps.vault;
+        c.unit_registrars = Vec::new();
+        c.pending_admin = Pubkey::default();
+        c.cluster = cluster;
         ctx.accounts.rate_feed.bump = ctx.bumps.rate_feed;
         emit!(ConfigUpdated { fare_bs_cents, fee_bps, max_rate_age_s, treasury: c.treasury });
         Ok(())
@@ -98,10 +114,24 @@ pub mod pasaje {
     }
 
     /// Rate authority publishes the BCV rate: bolivares per 1 USD, scaled by 10^4.
+    /// After the first rate: at least MIN_RATE_INTERVAL_S between updates, and a change of at most
+    /// +-25 % unless the admin armed a one-shot override (`allow_rate_jump`).
     pub fn set_rate(ctx: Context<SetRate>, bs_per_usd_e4: u64, source_hash: [u8; 32]) -> Result<()> {
         require!(bs_per_usd_e4 > 0, PasajeError::InvalidParam);
         let now = Clock::get()?.unix_timestamp;
         let r = &mut ctx.accounts.rate_feed;
+        if r.updated_at > 0 {
+            require!(now.saturating_sub(r.updated_at) >= MIN_RATE_INTERVAL_S, PasajeError::RateTooSoon);
+            if r.jump_allowed {
+                r.jump_allowed = false;
+            } else {
+                let old = r.bs_per_usd_e4 as u128;
+                let new = bs_per_usd_e4 as u128;
+                let diff = if new > old { new - old } else { old - new };
+                // diff / old <= 25 %  <=>  diff * BPS <= old * MAX_RATE_JUMP_BPS
+                require!(diff * BPS as u128 <= old * MAX_RATE_JUMP_BPS as u128, PasajeError::RateJumpTooLarge);
+            }
+        }
         r.bs_per_usd_e4 = bs_per_usd_e4;
         r.updated_at = now;
         r.source_hash = source_hash;
@@ -109,14 +139,57 @@ pub mod pasaje {
         Ok(())
     }
 
+    /// Admin arms a one-shot override: the next set_rate may move more than 25 %.
+    pub fn allow_rate_jump(ctx: Context<AdminRate>) -> Result<()> {
+        ctx.accounts.rate_feed.jump_allowed = true;
+        emit!(RateJumpAllowed { admin: ctx.accounts.admin.key() });
+        Ok(())
+    }
+
+    /// Admin rotates the rate authority (lost or compromised oracle key).
+    pub fn set_rate_authority(ctx: Context<UpdateConfigNoTreasury>, rate_authority: Pubkey) -> Result<()> {
+        require!(rate_authority != Pubkey::default(), PasajeError::InvalidParam);
+        ctx.accounts.config.rate_authority = rate_authority;
+        emit!(RateAuthoritySet { rate_authority });
+        Ok(())
+    }
+
+    /// Admin proposes a new admin (two-step: the new admin must accept). Default key cancels.
+    pub fn transfer_admin(ctx: Context<UpdateConfigNoTreasury>, new_admin: Pubkey) -> Result<()> {
+        ctx.accounts.config.pending_admin = new_admin;
+        emit!(AdminProposed { pending_admin: new_admin });
+        Ok(())
+    }
+
+    /// The proposed admin accepts and becomes the admin.
+    pub fn accept_admin(ctx: Context<AcceptAdmin>) -> Result<()> {
+        let c = &mut ctx.accounts.config;
+        c.admin = ctx.accounts.new_admin.key();
+        c.pending_admin = Pubkey::default();
+        emit!(AdminChanged { admin: c.admin });
+        Ok(())
+    }
+
+    /// Admin replaces the unit registrars allowlist (bus cooperatives that approve units).
+    pub fn set_unit_registrars(ctx: Context<UpdateConfigNoTreasury>, registrars: Vec<Pubkey>) -> Result<()> {
+        require!(registrars.len() <= MAX_UNIT_REGISTRARS, PasajeError::InvalidParam);
+        ctx.accounts.config.unit_registrars = registrars.clone();
+        emit!(UnitRegistrarsSet { registrars });
+        Ok(())
+    }
+
     // ───────────────────────────── units (drivers) ─────────────────────────────
 
-    /// A driver registers a bus unit. PDA = ["unit", sha256(normalized name)]; the client passes
-    /// that hash and the program recomputes it (trim, collapse spaces, ASCII lowercase).
+    /// A driver registers a bus unit, co-signed by the admin or an allowlisted unit registrar
+    /// (anti-squatting). PDA = ["unit", sha256(normalized name)]; the client passes that hash and
+    /// the program recomputes it (strict ASCII charset, trim, collapse spaces, lowercase).
     pub fn register_unit(ctx: Context<RegisterUnit>, name_hash: [u8; 32], name: String, route: String) -> Result<()> {
+        let approver = ctx.accounts.approver.key();
+        let c = &ctx.accounts.config;
+        require!(approver == c.admin || c.unit_registrars.contains(&approver), PasajeError::NotUnitRegistrar);
         require!(!name.is_empty() && name.len() <= MAX_NAME_LEN, PasajeError::InvalidName);
-        require!(route.len() <= MAX_ROUTE_LEN, PasajeError::InvalidName);
-        let norm = normalize_name(&name);
+        require!(route.len() <= MAX_ROUTE_LEN && !route.bytes().any(|b| b < 0x20 || b == 0x7f), PasajeError::InvalidName);
+        let norm = normalize_name(&name)?;
         require!(!norm.is_empty(), PasajeError::InvalidName);
         require!(hash(&norm).to_bytes() == name_hash, PasajeError::NameHashMismatch);
         let u = &mut ctx.accounts.unit;
@@ -128,7 +201,17 @@ pub mod pasaje {
         u.active = true;
         u.fares_collected = 0;
         u.bump = ctx.bumps.unit;
-        emit!(UnitRegistered { unit: u.key(), driver: u.driver, driver_token: u.driver_token, name: u.name.clone(), route: u.route.clone() });
+        emit!(UnitRegistered { unit: u.key(), driver: u.driver, driver_token: u.driver_token, name: u.name.clone(), route: u.route.clone(), approver });
+        Ok(())
+    }
+
+    /// Admin reassigns a unit (squatted, sold, driver changed): new driver + payout, active flag.
+    pub fn reassign_unit(ctx: Context<ReassignUnit>, active: bool) -> Result<()> {
+        let u = &mut ctx.accounts.unit;
+        u.driver = ctx.accounts.new_driver.key();
+        u.driver_token = ctx.accounts.driver_token.key();
+        u.active = active;
+        emit!(UnitReassigned { unit: u.key(), driver: u.driver, driver_token: u.driver_token, active });
         Ok(())
     }
 
@@ -164,6 +247,10 @@ pub mod pasaje {
     pub fn credit_pack(ctx: Context<CreditPack>, kind: u8, owner: [u8; 32], fares: u32, rail_ref: [u8; 32]) -> Result<()> {
         let a = ctx.accounts;
         require!(a.config.rail_operators.contains(&a.operator.key()), PasajeError::NotRailOperator);
+        require!(rail_ref != [0u8; 32], PasajeError::InvalidParam);
+        // idempotency: `receipt` = ["rail_ref", operator, rail_ref] is `init`, so a retried
+        // deposit with the same reference fails (account already in use) and credits nothing.
+        a.receipt.bump = ctx.bumps.receipt;
         let (amount, price, rate) = add_fares(&mut a.config, &a.rate_feed, &mut a.pass, kind, owner, fares, ctx.bumps.pass)?;
         transfer_in(&a.token_program, &a.operator_token, &a.vault, &a.operator, amount)?;
         emit!(PackCredited {
@@ -182,10 +269,10 @@ pub mod pasaje {
 
     /// Kind-1 (EVM) pass: needs a Secp256k1 precompile instruction RIGHT BEFORE this one that
     /// verified a personal_sign by the pass EVM address over
-    /// "PASAJE v1|<program>|<pass>|<unit>|<fares>|<nonce>|<expiry>". Anyone may submit.
+    /// "PASAJE v1|<cluster>|<program>|<pass>|<unit>|<fares>|<nonce>|<expiry>". Anyone may submit.
     pub fn pay_fare_evm(ctx: Context<PayFareEvm>, fares: u8, nonce: u64, expiry: i64) -> Result<()> {
         let a = ctx.accounts;
-        let payload = format!("{}|{}|{}|{}|{}|{}|{}", MSG_TAG, crate::ID, a.pass.key(), a.unit.key(), fares, nonce, expiry);
+        let payload = format!("{}|{}|{}|{}|{}|{}|{}|{}", MSG_TAG, a.config.cluster, crate::ID, a.pass.key(), a.unit.key(), fares, nonce, expiry);
         verify_evm_action(&a.instructions, &mut a.pass, payload.as_bytes(), nonce, expiry)?;
         let mut fare_ref = [0u8; 16];
         fare_ref[..8].copy_from_slice(&nonce.to_le_bytes());
@@ -197,6 +284,12 @@ pub mod pasaje {
         let a = ctx.accounts;
         let p = &mut a.pass;
         require!(p.sms_delegate != Pubkey::default() && p.sms_delegate == a.delegate.key(), PasajeError::NotSmsDelegate);
+        // idempotency: a retried SMS fare (same fare_ref) among the last SMS_REF_RING is refused
+        require!(fare_ref != [0u8; 16], PasajeError::InvalidParam);
+        require!(!p.sms_recent_refs.contains(&fare_ref), PasajeError::DuplicateFareRef);
+        let slot = p.sms_ref_cursor as usize % SMS_REF_RING;
+        p.sms_recent_refs[slot] = fare_ref;
+        p.sms_ref_cursor = ((slot + 1) % SMS_REF_RING) as u8;
         let today = Clock::get()?.unix_timestamp / DAY_S;
         // only a strictly newer day resets the cap (a clock step back cannot reset it)
         if today > p.sms_day_index {
@@ -217,11 +310,11 @@ pub mod pasaje {
     }
 
     /// Kind-1 owner sets the delegate with a personal_sign over
-    /// "PASAJE v1|<program>|<pass>|SMS|<delegate>|<max_fares_per_day>|<nonce>|<expiry>".
+    /// "PASAJE v1|<cluster>|<program>|<pass>|SMS|<delegate>|<max_fares_per_day>|<nonce>|<expiry>".
     /// Delegate = the all-zero key revokes (max must then be 0).
     pub fn set_sms_delegate_evm(ctx: Context<EvmPass>, delegate: Pubkey, max_fares_per_day: u32, nonce: u64, expiry: i64) -> Result<()> {
         let a = ctx.accounts;
-        let payload = format!("{}|{}|{}|SMS|{}|{}|{}|{}", MSG_TAG, crate::ID, a.pass.key(), delegate, max_fares_per_day, nonce, expiry);
+        let payload = format!("{}|{}|{}|{}|SMS|{}|{}|{}|{}", MSG_TAG, a.config.cluster, crate::ID, a.pass.key(), delegate, max_fares_per_day, nonce, expiry);
         verify_evm_action(&a.instructions, &mut a.pass, payload.as_bytes(), nonce, expiry)?;
         if delegate == Pubkey::default() {
             require!(max_fares_per_day == 0, PasajeError::InvalidParam);
@@ -309,13 +402,15 @@ pub mod pasaje {
 
 // ───────────────────────────── helpers ─────────────────────────────
 
-/// Unit name normalisation used for the PDA hash: trim, collapse runs of spaces/tabs into one
-/// space, ASCII lowercase (non-ASCII bytes are kept as is).
-pub fn normalize_name(name: &str) -> Vec<u8> {
+/// Unit name normalisation used for the PDA hash. Strict charset: ASCII letters, digits, space
+/// and hyphen ONLY (anything else, e.g. tabs, control chars, accents, zero-width or homoglyph
+/// code points, is refused); trim, collapse runs of spaces into one, ASCII lowercase.
+pub fn normalize_name(name: &str) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(name.len());
     let mut space = false;
     for b in name.bytes() {
-        if b == b' ' || b == b'\t' {
+        require!(b.is_ascii_alphanumeric() || b == b' ' || b == b'-', PasajeError::InvalidName);
+        if b == b' ' {
             space = !out.is_empty();
             continue;
         }
@@ -325,7 +420,18 @@ pub fn normalize_name(name: &str) -> Vec<u8> {
         }
         out.push(b.to_ascii_lowercase());
     }
-    out
+    Ok(out)
+}
+
+/// Cluster tag: 1..=16 chars of [a-z0-9-].
+fn check_cluster(cluster: &str) -> Result<()> {
+    require!(
+        !cluster.is_empty()
+            && cluster.len() <= MAX_CLUSTER_LEN
+            && cluster.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+        PasajeError::InvalidCluster
+    );
+    Ok(())
 }
 
 /// Seed bytes of a pass owner: 32 bytes for a Solana key, the 20-byte address for EVM.
@@ -509,8 +615,14 @@ fn verify_evm_action(ix_sysvar: &AccountInfo, pass: &mut Account<FarePass>, payl
 /// instruction with exactly one signature whose signature, eth address and message all live in
 /// that same instruction (the 3 instruction indexes == its own index). The runtime already
 /// verified the signature; returns (eth address, signed message bytes).
+///
+/// Top-level only: introspection reads "the instruction before the current top-level one", so a
+/// CPI caller would make that index refer to ITS instruction. We refuse any CPI (stack height)
+/// and require the current top-level instruction to be this program's.
 fn read_secp256k1_ix(ix_sysvar: &AccountInfo) -> Result<([u8; 20], Vec<u8>)> {
+    require!(get_stack_height() == TRANSACTION_LEVEL_STACK_HEIGHT, PasajeError::CpiNotAllowed);
     let current = load_current_index_checked(ix_sysvar)? as usize;
+    require!(load_instruction_at_checked(current, ix_sysvar)?.program_id == crate::ID, PasajeError::CpiNotAllowed);
     require!(current > 0, PasajeError::MissingSecp256k1Ix);
     let idx = current - 1;
     let ix = load_instruction_at_checked(idx, ix_sysvar)?;
@@ -555,6 +667,14 @@ pub struct Config {
     pub total_fares_paid: u64,
     pub bump: u8,
     pub vault_bump: u8,
+    /// Allowlisted unit registrars (cooperatives) that may co-sign register_unit.
+    #[max_len(8)]
+    pub unit_registrars: Vec<Pubkey>,
+    /// Proposed admin (two-step transfer); default = none.
+    pub pending_admin: Pubkey,
+    /// Cluster tag bound into every EVM-signed message (cross-cluster replay protection).
+    #[max_len(16)]
+    pub cluster: String,
 }
 
 #[account]
@@ -566,6 +686,8 @@ pub struct RateFeed {
     /// sha256 of the BCV page snapshot the oracle read.
     pub source_hash: [u8; 32],
     pub bump: u8,
+    /// One-shot admin override: the next set_rate may move more than MAX_RATE_JUMP_BPS.
+    pub jump_allowed: bool,
 }
 
 #[account]
@@ -603,6 +725,16 @@ pub struct FarePass {
     pub sms_day_index: i64,
     pub sms_used_today: u32,
     pub bump: u8,
+    /// Last SMS fare_refs (retry de-duplication) and the next slot to overwrite.
+    pub sms_recent_refs: [[u8; 16]; 4],
+    pub sms_ref_cursor: u8,
+}
+
+/// Idempotency receipt of one rail deposit: ["rail_ref", operator, rail_ref].
+#[account]
+#[derive(InitSpace)]
+pub struct RailReceipt {
+    pub bump: u8,
 }
 
 impl FarePass {
@@ -635,10 +767,17 @@ pub struct InitConfig<'info> {
     pub mint: Account<'info, Mint>,
     #[account(init, payer = admin, seeds = [b"vault"], bump, token::mint = mint, token::authority = config)]
     pub vault: Account<'info, TokenAccount>,
-    #[account(token::mint = mint)]
+    /// Never the vault nor any token account the Config PDA controls (fees would be trapped).
+    #[account(token::mint = mint,
+        constraint = treasury.key() != vault.key() && treasury.owner != config.key() @ PasajeError::InvalidTreasury)]
     pub treasury: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
+    /// Only the program's upgrade authority may initialise (no front-running after deploy).
+    #[account(constraint = program.programdata_address()? == Some(program_data.key()) @ PasajeError::NotUpgradeAuthority)]
+    pub program: Program<'info, crate::program::Pasaje>,
+    #[account(constraint = program_data.upgrade_authority_address == Some(admin.key()) @ PasajeError::NotUpgradeAuthority)]
+    pub program_data: Account<'info, ProgramData>,
 }
 
 #[derive(Accounts)]
@@ -646,7 +785,8 @@ pub struct UpdateConfig<'info> {
     pub admin: Signer<'info>,
     #[account(mut, seeds = [b"config"], bump = config.bump, has_one = admin @ PasajeError::Unauthorized)]
     pub config: Account<'info, Config>,
-    #[account(token::mint = config.mint)]
+    /// The vault's authority is the Config PDA, so this also excludes treasury == vault.
+    #[account(token::mint = config.mint, constraint = treasury.owner != config.key() @ PasajeError::InvalidTreasury)]
     pub treasury: Account<'info, TokenAccount>,
 }
 
@@ -655,6 +795,23 @@ pub struct UpdateConfigNoTreasury<'info> {
     pub admin: Signer<'info>,
     #[account(mut, seeds = [b"config"], bump = config.bump, has_one = admin @ PasajeError::Unauthorized)]
     pub config: Account<'info, Config>,
+}
+
+#[derive(Accounts)]
+pub struct AcceptAdmin<'info> {
+    pub new_admin: Signer<'info>,
+    #[account(mut, seeds = [b"config"], bump = config.bump,
+        constraint = config.pending_admin != Pubkey::default() && config.pending_admin == new_admin.key() @ PasajeError::NotPendingAdmin)]
+    pub config: Account<'info, Config>,
+}
+
+#[derive(Accounts)]
+pub struct AdminRate<'info> {
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = admin @ PasajeError::Unauthorized)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"rate"], bump = rate_feed.bump)]
+    pub rate_feed: Account<'info, RateFeed>,
 }
 
 #[derive(Accounts)]
@@ -678,6 +835,21 @@ pub struct RegisterUnit<'info> {
     #[account(token::mint = config.mint, token::authority = driver)]
     pub driver_token: Account<'info, TokenAccount>,
     pub system_program: Program<'info, System>,
+    /// The admin or an allowlisted unit registrar co-signs (checked in the handler).
+    pub approver: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ReassignUnit<'info> {
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = admin @ PasajeError::Unauthorized)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"unit", unit.name_hash.as_ref()], bump = unit.bump)]
+    pub unit: Account<'info, Unit>,
+    /// CHECK: any key; it only becomes the unit driver. Its payout account is checked below.
+    pub new_driver: UncheckedAccount<'info>,
+    #[account(token::mint = config.mint, token::authority = new_driver)]
+    pub driver_token: Account<'info, TokenAccount>,
 }
 
 #[derive(Accounts)]
@@ -719,7 +891,7 @@ pub struct BuyPack<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(kind: u8, owner: [u8; 32])]
+#[instruction(kind: u8, owner: [u8; 32], fares: u32, rail_ref: [u8; 32])]
 pub struct CreditPack<'info> {
     #[account(mut)]
     pub operator: Signer<'info>,
@@ -736,6 +908,9 @@ pub struct CreditPack<'info> {
     pub vault: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
+    #[account(init, payer = operator, space = 8 + RailReceipt::INIT_SPACE,
+        seeds = [b"rail_ref", operator.key().as_ref(), rail_ref.as_ref()], bump)]
+    pub receipt: Account<'info, RailReceipt>,
 }
 
 #[derive(Accounts)]
@@ -813,6 +988,9 @@ pub struct EvmPass<'info> {
     /// CHECK: verified by address (instructions sysvar).
     #[account(address = anchor_lang::solana_program::sysvar::instructions::ID)]
     pub instructions: UncheckedAccount<'info>,
+    /// Read for the cluster tag of the signed message.
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
 }
 
 #[derive(Accounts)]
@@ -868,7 +1046,19 @@ pub struct RailOperatorsSet { pub operators: Vec<Pubkey> }
 #[event]
 pub struct RateUpdated { pub bs_per_usd_e4: u64, pub source_hash: [u8; 32], pub updated_at: i64 }
 #[event]
-pub struct UnitRegistered { pub unit: Pubkey, pub driver: Pubkey, pub driver_token: Pubkey, pub name: String, pub route: String }
+pub struct UnitRegistered { pub unit: Pubkey, pub driver: Pubkey, pub driver_token: Pubkey, pub name: String, pub route: String, pub approver: Pubkey }
+#[event]
+pub struct UnitReassigned { pub unit: Pubkey, pub driver: Pubkey, pub driver_token: Pubkey, pub active: bool }
+#[event]
+pub struct UnitRegistrarsSet { pub registrars: Vec<Pubkey> }
+#[event]
+pub struct RateJumpAllowed { pub admin: Pubkey }
+#[event]
+pub struct RateAuthoritySet { pub rate_authority: Pubkey }
+#[event]
+pub struct AdminProposed { pub pending_admin: Pubkey }
+#[event]
+pub struct AdminChanged { pub admin: Pubkey }
 #[event]
 pub struct UnitActiveSet { pub unit: Pubkey, pub active: bool }
 #[event]
@@ -953,4 +1143,22 @@ pub enum PasajeError {
     OverDailyCap,
     #[msg("Gas pool has not enough lamports")]
     PoolEmpty,
+    #[msg("Approver is not the admin or an allowlisted unit registrar")]
+    NotUnitRegistrar,
+    #[msg("Rate updated too recently")]
+    RateTooSoon,
+    #[msg("Rate change above 25 % without an admin override")]
+    RateJumpTooLarge,
+    #[msg("Treasury cannot be the vault or a Config-owned token account")]
+    InvalidTreasury,
+    #[msg("Signer is not the pending admin")]
+    NotPendingAdmin,
+    #[msg("EVM-authorised instructions must be top-level (no CPI)")]
+    CpiNotAllowed,
+    #[msg("This SMS fare_ref was already paid")]
+    DuplicateFareRef,
+    #[msg("Cluster tag must be 1-16 chars of [a-z0-9-]")]
+    InvalidCluster,
+    #[msg("Signer is not the program upgrade authority")]
+    NotUpgradeAuthority,
 }

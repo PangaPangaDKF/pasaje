@@ -24,8 +24,8 @@ test("evm: key derivation matches Ethereum (privkey 1 -> 0x7E5F...5Bdf) and pers
   const priv = new Uint8Array(32); priv[31] = 1;
   assert.equal(evmWallet(priv).address, "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf");
   assert.equal(C.personalSignBytes("abc").toString("latin1"), "\x19Ethereum Signed Message:\n3abc");
-  const msg = C.evmFarePayload({ pass: C.VAULT, unit: C.CONFIG, fares: 1, nonce: 0, expiry: 5 });
-  assert.equal(msg, `PASAJE v1|${C.PROGRAM_ID.toBase58()}|${C.VAULT.toBase58()}|${C.CONFIG.toBase58()}|1|0|5`);
+  const msg = C.evmFarePayload({ cluster: "localnet", pass: C.VAULT, unit: C.CONFIG, fares: 1, nonce: 0, expiry: 5 });
+  assert.equal(msg, `PASAJE v1|localnet|${C.PROGRAM_ID.toBase58()}|${C.VAULT.toBase58()}|${C.CONFIG.toBase58()}|1|0|5`);
 });
 
 test("evm: pay_fare_evm happy path (relayer pays the fee, nonce consumed, FarePaid)", async () => {
@@ -55,7 +55,7 @@ test("evm attack: signature by another EVM key -> WrongEvmSigner; forged address
   const { ixs } = await env.payEvm(relayer, evm, u, { fares: 1, nonce: 0, expiry, signer: other });
   expectFail(env.send(ixs, [relayer]), "WrongEvmSigner");
   // the other key's signature presented with the pass owner's address: the precompile fails
-  const msg = C.evmFareMessage({ pass, unit: C.unitPda(u.name), fares: 1, nonce: 0, expiry });
+  const msg = C.evmFareMessage({ cluster: env.cluster, pass, unit: C.unitPda(u.name), fares: 1, nonce: 0, expiry });
   ixs[0] = C.secp256k1Ix({ ethAddress: evm.address, signature: other.signRaw(msg), message: msg, ixIndex: 0 });
   const r = env.send(ixs, [relayer]);
   expectFail(r, "index: 0"); // fails in the precompile instruction itself
@@ -76,7 +76,7 @@ test("evm attack: tampered unit / fares / nonce / expiry -> EvmMessageMismatch",
   t = await env.payEvm(relayer, evm, u, { fares: 1, nonce: 0, expiry: expiry + 1000n, signed: { expiry } });
   expectFail(env.send(t.ixs, [relayer]), "EvmMessageMismatch");
   // message without the Ethereum prefix (raw payload signed) -> mismatch
-  const raw = Buffer.from(C.evmFarePayload({ pass, unit: C.unitPda(u.name), fares: 1, nonce: 0, expiry }));
+  const raw = Buffer.from(C.evmFarePayload({ cluster: env.cluster, pass, unit: C.unitPda(u.name), fares: 1, nonce: 0, expiry }));
   const ixs = (await env.payEvm(relayer, evm, u, { fares: 1, nonce: 0, expiry })).ixs;
   ixs[0] = C.secp256k1Ix({ ethAddress: evm.address, signature: evm.signRaw(raw), message: raw, ixIndex: 0 });
   expectFail(env.send(ixs, [relayer]), "EvmMessageMismatch");
@@ -124,7 +124,7 @@ test("evm attack: kind-0 pass cannot use pay_fare_evm; kind-1 pass cannot use pa
   expectOk(await env.buy(rider, C.KIND_SOLANA, rider.kp.publicKey, 2));
   const sol = C.farePassPda(C.KIND_SOLANA, rider.kp.publicKey);
   const expiry = env.now() + 100n;
-  const msg = C.evmFareMessage({ pass: sol, unit: C.unitPda(u.name), fares: 1, nonce: 0, expiry });
+  const msg = C.evmFareMessage({ cluster: env.cluster, pass: sol, unit: C.unitPda(u.name), fares: 1, nonce: 0, expiry });
   const pay = await program.methods.payFareEvm(1, new BN(0), new BN(expiry.toString())).accountsStrict({
     submitter: relayer.publicKey, config: C.CONFIG, pass: sol, unit: C.unitPda(u.name), driverToken: u.ta,
     treasury: env.treasury, vault: C.VAULT, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, tokenProgram: TOKEN_PROGRAM_ID,
@@ -142,7 +142,7 @@ test("evm: set_sms_delegate_evm (signed action), replay refused, revoke with zer
   const { env, u, evm, relayer, pass, expiry } = await evmSetup();
   const backend = env.wallet();
   const sign = (o) => evm.signRaw(C.evmSmsMessage({ pass, ...o }));
-  const args = { delegate: backend.publicKey, maxFaresPerDay: 3, nonce: 0, expiry };
+  const args = { cluster: env.cluster, delegate: backend.publicKey, maxFaresPerDay: 3, nonce: 0, expiry };
   const ixs = await B.setSmsDelegateEvmIxs(relayer.publicKey, evm.address, { ...args, signature: sign(args) });
   const r = env.send(ixs, [relayer]);
   expectOk(r);
@@ -159,7 +159,7 @@ test("evm: set_sms_delegate_evm (signed action), replay refused, revoke with zer
   tam[0] = C.secp256k1Ix({ ethAddress: evm.address, signature: sign(signed1), message: signedMsg, ixIndex: 0 });
   expectFail(env.send(tam, [relayer]), "EvmMessageMismatch");
   // (c) a fare-payment signature cannot be reused as an SMS action (different payload)
-  const fareMsg = C.evmFareMessage({ pass, unit: C.unitPda(u.name), fares: 1, nonce: 1, expiry });
+  const fareMsg = C.evmFareMessage({ cluster: env.cluster, pass, unit: C.unitPda(u.name), fares: 1, nonce: 1, expiry });
   tam[0] = C.secp256k1Ix({ ethAddress: evm.address, signature: evm.signRaw(fareMsg), message: fareMsg, ixIndex: 0 });
   expectFail(env.send(tam, [relayer]), "EvmMessageMismatch");
   assert.equal(env.pass(pass).smsMaxPerDay, 3);
@@ -167,7 +167,7 @@ test("evm: set_sms_delegate_evm (signed action), replay refused, revoke with zer
   expectOk(await env.run(B.smsPayFare(backend.publicKey, pass, u.name, u.ta, env.treasury, 2, "sms-1"), [backend]));
   // revoke: zero key + max 0
   const zero = new PublicKey(new Uint8Array(32));
-  const rv = { delegate: zero, maxFaresPerDay: 0, nonce: 1, expiry };
+  const rv = { cluster: env.cluster, delegate: zero, maxFaresPerDay: 0, nonce: 1, expiry };
   expectOk(env.send(await B.setSmsDelegateEvmIxs(relayer.publicKey, evm.address, { ...rv, signature: sign(rv) }), [relayer]));
   expectFail(await env.run(B.smsPayFare(backend.publicKey, pass, u.name, u.ta, env.treasury, 1, "sms-2"), [backend]), "NotSmsDelegate");
 });
