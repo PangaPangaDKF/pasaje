@@ -22,7 +22,7 @@ En Venezuela el pasaje urbano cuesta Bs. 230 desde noviembre, anclado a US$ 0,25
 
 Para el Dev3pack Solana Hackathon construimos Pasaje:
 
-1. El pasajero compra un plan de pasajes (con correo o Google vía Pollar, o con su billetera) y siempre sabe cuántos le quedan.
+1. El pasajero compra un plan de pasajes (con correo o Google vía Pollar, sin instalar nada) y siempre sabe cuántos le quedan.
 2. Al subir, escanea el QR de la unidad y paga con un toque. No necesita SOL: Pasaje paga la comisión de la red.
 3. En segundos, el teléfono del chofer muestra "Pasaje recibido · Unidad 14". Es una transacción confirmada en Solana: una captura no la puede imitar.
 
