@@ -193,3 +193,7 @@ Driver page: unit QR, live green "Pasaje recibido" cards, scan offline QR. No ot
   only to push migrations (`supabase db push`) to the owner's project; optional pgvector for the bot's knowledge.
   No local Supabase Docker stack. Firecrawl = optional knowledge ingestion for the support bot (fare announcements,
   routes, FAQ pages → soporte/kb) when Firecrawl Local is installed; it does not answer messages.
+- RATE ALERTS (owner, extra benefit): reuse the oracle's live USDC/Bs rate (BCV + market; Firecrawl Local when installed)
+  to notify riders when it rises or falls beyond a threshold they choose (default ±2 %): "El dólar subió a 1.020 Bs (+2 %).
+  Buen momento para comprar tu plan". Channels: app/page notification, Coco notification, optional Telegram. Daily-use hook
+  (Mobile judges score stickiness). After the core; small service rates/ + one screen toggle.
