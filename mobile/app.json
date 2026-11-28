@@ -2,7 +2,7 @@
   "expo": {
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#059669",
+        "backgroundColor": "#000000",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -36,9 +36,9 @@
         {
           "android": {
             "image": "./assets/images/splash-icon.png",
-            "imageWidth": 120
+            "imageWidth": 160
           },
-          "backgroundColor": "#059669"
+          "backgroundColor": "#000000"
         }
       ],
       "expo-status-bar",
@@ -55,7 +55,7 @@
     ],
     "scheme": "pasaje",
     "slug": "pasaje",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "web": {
       "favicon": "./assets/images/favicon.png",
       "output": "static"

@@ -1,125 +1,133 @@
-// Generates Pasaje's icon set as PNG from code (no image tools, no deps): a white bus glyph on Pasaje green.
-//   icon.png (1024, green rounded square) · android-icon-foreground.png (glyph in the 66 % safe zone, transparent)
-//   android-icon-background.png (solid green) · android-icon-monochrome.png (white glyph, transparent)
-//   splash-icon.png (white glyph, transparent; splash background = green in app.json) · favicon.png (48)
+// Pasaje identity (owner, 2026-11-28): a BUS front + a PHONE PAYING (check), on the Solana gradient
+// (#9945FF -> #14F195) with AMOLED black. One SVG geometry, rendered to every size from code:
+//   mobile/assets/images: icon.png (1024, full bleed) · android-icon-foreground.png (glyph in the 61 % safe circle,
+//     transparent) · android-icon-background.png (gradient) · android-icon-monochrome.png (white silhouette)
+//     splash-icon.png (gradient tile, transparent around; splash background #000 in app.json) · favicon.png (48)
+//   web/public: icon.svg (master) · icon-192.png · icon-512.png · icon-maskable-512.png · apple-touch-icon.png (180)
+//     favicon.png (48)
+// PNGs need `sharp` (already in web/node_modules through Next). Resolution order: --sharp <dir>, SHARP_PATH env,
+// mobile, ../web.
+// Without sharp it still writes the SVGs and keeps the existing PNGs (prints what it skipped).
 // Run: node scripts/make-icons.mjs  (idempotent; prints the files written)
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { deflateSync } from 'node:zlib'
 
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'images')
-const GREEN = [5, 150, 105] // #059669
-const DARK = [6, 78, 59] // #064E3B (windows on the full icon)
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const MOBILE_OUT = path.join(HERE, '..', 'assets', 'images')
+const WEB_OUT = path.join(HERE, '..', '..', 'web', 'public')
 
-// ---------- PNG encoder (RGBA, 8-bit) ----------
-const CRC = new Uint32Array(256).map((_, n) => {
-  let c = n
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-  return c >>> 0
-})
-const crc32 = (buf) => {
-  let c = 0xffffffff
-  for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8)
-  return (c ^ 0xffffffff) >>> 0
-}
-function chunk(type, data) {
-  const len = Buffer.alloc(4)
-  len.writeUInt32BE(data.length)
-  const td = Buffer.concat([Buffer.from(type, 'ascii'), data])
-  const crc = Buffer.alloc(4)
-  crc.writeUInt32BE(crc32(td))
-  return Buffer.concat([len, td, crc])
-}
-export function encodePng(w, h, rgba) {
-  const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(w, 0)
-  ihdr.writeUInt32BE(h, 4)
-  ihdr[8] = 8
-  ihdr[9] = 6 // RGBA
-  const raw = Buffer.alloc((w * 4 + 1) * h)
-  for (let y = 0; y < h; y++) {
-    raw[y * (w * 4 + 1)] = 0
-    rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4)
-  }
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ])
-}
+export const PURPLE = '#9945FF'
+export const GREEN = '#14F195'
+export const BLACK = '#000000'
 
-// ---------- shapes in unit space [0,1] ----------
-const rrect = (x0, y0, x1, y1, r) => (x, y) => {
-  const cx = Math.max(x0 + r, Math.min(x, x1 - r))
-  const cy = Math.max(y0 + r, Math.min(y, y1 - r))
-  return x >= x0 && x <= x1 && y >= y0 && y <= y1 && (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+// ---------- geometry, 512-unit canvas ----------
+// Bus front (left) and phone (right, overlapping). Glyph bbox ~ x 52..428, y 92..452 -> recentred by translate.
+const BUS = {
+  body: '<rect x="72" y="92" width="260" height="288" rx="46"/>',
+  mirrors: '<rect x="50" y="168" width="26" height="70" rx="10"/><rect x="328" y="168" width="26" height="70" rx="10"/>',
+  wheels: '<rect x="96" y="350" width="56" height="70" rx="16"/><rect x="252" y="350" width="56" height="70" rx="16"/>',
+  holes:
+    '<rect x="132" y="112" width="140" height="24" rx="10"/>' + // route sign
+    '<rect x="98" y="156" width="208" height="110" rx="20"/>' + // windshield
+    '<circle cx="124" cy="318" r="20"/><circle cx="280" cy="318" r="20"/>', // lights
 }
-const circle = (cx, cy, r) => (x, y) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+const PHONE = { x: 262, y: 196, w: 166, h: 256, r: 34, gap: 16 }
+const SCREEN = { x: 280, y: 224, w: 130, h: 180, r: 14 }
+const CHECK = 'M306 314 l28 28 l50 -58'
+const HOMEBAR = '<rect x="322" y="420" width="46" height="12" rx="6"/>'
+const GLYPH_CENTER = { x: 240, y: 272 }
 
-// Bus glyph (front view), designed in a 1x1 box. Returns 'body' | 'hole' | null.
-const body = [rrect(0.2, 0.16, 0.8, 0.76, 0.09), rrect(0.26, 0.7, 0.38, 0.86, 0.04), rrect(0.62, 0.7, 0.74, 0.86, 0.04), rrect(0.14, 0.34, 0.2, 0.5, 0.02), rrect(0.8, 0.34, 0.86, 0.5, 0.02)]
-const holes = [rrect(0.27, 0.3, 0.73, 0.52, 0.04), circle(0.32, 0.63, 0.045), circle(0.68, 0.63, 0.045), rrect(0.36, 0.2, 0.64, 0.25, 0.02)]
-const pillar = rrect(0.485, 0.3, 0.515, 0.52, 0)
-function glyph(x, y) {
-  if (!body.some((f) => f(x, y))) return null
-  if (pillar(x, y)) return 'body'
-  return holes.some((f) => f(x, y)) ? 'hole' : 'body'
-}
+const rect = ({ x, y, w, h, r }, extra = 0) =>
+  `<rect x="${x - extra}" y="${y - extra}" width="${w + 2 * extra}" height="${h + 2 * extra}" rx="${r + extra}"/>`
 
 /**
- * Render: bg = null (transparent) | [r,g,b]; holeColor = what shows through windows/lights (null = transparent);
- * scale = glyph size relative to the canvas; corner = background corner radius (unit) or 0 for a full square.
+ * One glyph, any palette. bus/phone = ink colors; screen = color or null (transparent); check = stroke color.
+ * Holes (windows, lights, the ring around the phone) are always transparent so the background shows through.
  */
-function render(size, { bg, fg = [255, 255, 255], holeColor = null, scale = 0.8, corner = 0, ss = 4 }) {
-  const buf = Buffer.alloc(size * size * 4)
-  const bgShape = corner ? rrect(0, 0, 1, 1, corner) : () => true
-  const off = (1 - scale) / 2
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      let r = 0, g = 0, b = 0, a = 0
-      for (let sy = 0; sy < ss; sy++) {
-        for (let sx = 0; sx < ss; sx++) {
-          const u = (px + (sx + 0.5) / ss) / size
-          const v = (py + (sy + 0.5) / ss) / size
-          let c = bg && bgShape(u, v) ? bg : null
-          const gl = glyph((u - off) / scale, (v - off) / scale)
-          if (gl === 'body') c = fg
-          else if (gl === 'hole') c = holeColor ?? (bg && bgShape(u, v) ? bg : null)
-          if (c) {
-            r += c[0]
-            g += c[1]
-            b += c[2]
-            a += 1
-          }
-        }
-      }
-      const n = ss * ss
-      const i = (py * size + px) * 4
-      if (a) {
-        buf[i] = Math.round(r / a)
-        buf[i + 1] = Math.round(g / a)
-        buf[i + 2] = Math.round(b / a)
-      }
-      buf[i + 3] = Math.round((255 * a) / n)
+function glyph({ bus, phone, screen, check, scale = 1, id = 'p' }) {
+  const t = `translate(256 256) scale(${scale}) translate(${-GLYPH_CENTER.x} ${-GLYPH_CENTER.y})`
+  return (
+    `<defs>` +
+    `<mask id="${id}-bus" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">` +
+    `<rect width="512" height="512" fill="#fff"/><g fill="#000">${BUS.holes}${rect(PHONE, PHONE.gap)}</g></mask>` +
+    `<mask id="${id}-phone" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">` +
+    `<rect width="512" height="512" fill="#fff"/><g fill="#000">${HOMEBAR}${screen ? '' : rect(SCREEN)}</g></mask>` +
+    `</defs>` +
+    `<g transform="${t}">` +
+    `<g fill="${bus}" mask="url(#${id}-bus)">${BUS.body}${BUS.mirrors}${BUS.wheels}</g>` +
+    `<g fill="${phone}" mask="url(#${id}-phone)">${rect(PHONE)}</g>` +
+    (screen ? `<g fill="${screen}">${rect(SCREEN)}</g>` : '') +
+    `<path d="${CHECK}" fill="none" stroke="${check}" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `</g>`
+  )
+}
+
+const gradient = (id) =>
+  `<defs><linearGradient id="${id}" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">` +
+  `<stop offset="0" stop-color="${PURPLE}"/><stop offset="1" stop-color="${GREEN}"/></linearGradient></defs>`
+
+const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">${body}</svg>`
+const FULL = { bus: BLACK, phone: '#FFFFFF', screen: BLACK, check: GREEN }
+
+/** Gradient tile + glyph. corner = 0 for full bleed (store icons, maskable), 112 for a rounded tile. */
+export function iconSvg({ corner = 112, scale = 0.94, inset = 0 } = {}) {
+  const s = 512 - 2 * inset
+  return svg(
+    gradient('g') +
+      `<rect x="${inset}" y="${inset}" width="${s}" height="${s}" rx="${corner}" fill="url(#g)"/>` +
+      `<g transform="translate(256 256) scale(${s / 512}) translate(-256 -256)">${glyph({ ...FULL, scale })}</g>`,
+  )
+}
+export const foregroundSvg = () => svg(glyph({ ...FULL, scale: 0.6, id: 'f' }))
+export const backgroundSvg = () => svg(gradient('g') + '<rect width="512" height="512" fill="url(#g)"/>')
+export const monochromeSvg = () =>
+  svg(glyph({ bus: '#FFFFFF', phone: '#FFFFFF', screen: null, check: '#FFFFFF', scale: 0.6, id: 'm' }))
+
+function loadSharp() {
+  const flag = process.argv.indexOf('--sharp')
+  const tries = [flag > 0 ? process.argv[flag + 1] : null, process.env.SHARP_PATH, path.join(HERE, '..', 'package.json'), path.join(WEB_OUT, '..', 'package.json')]
+  for (const t of tries) {
+    if (!t) continue
+    try {
+      const req = createRequire(t.endsWith('package.json') ? t : path.join(t, 'x.js'))
+      return req(t.endsWith('package.json') ? 'sharp' : t)
+    } catch {
+      /* next */
     }
   }
-  return encodePng(size, size, buf)
+  return null
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  mkdirSync(OUT, { recursive: true })
-  const files = {
-    'icon.png': render(1024, { bg: GREEN, holeColor: DARK, scale: 0.72, corner: 0.2, ss: 3 }),
-    'android-icon-foreground.png': render(1024, { bg: null, holeColor: DARK, scale: 0.5, ss: 3 }),
-    'android-icon-background.png': render(1024, { bg: GREEN, scale: 0, ss: 1 }),
-    'android-icon-monochrome.png': render(1024, { bg: null, scale: 0.5, ss: 3 }),
-    'splash-icon.png': render(1024, { bg: null, holeColor: DARK, scale: 0.8, ss: 3 }),
-    'favicon.png': render(48, { bg: GREEN, holeColor: DARK, scale: 0.8, corner: 0.2, ss: 4 }),
+  mkdirSync(MOBILE_OUT, { recursive: true })
+  const webIcon = iconSvg()
+  writeFileSync(path.join(WEB_OUT, 'icon.svg'), webIcon + '\n')
+  console.log('web/public/icon.svg', webIcon.length, 'bytes')
+
+  const sharp = loadSharp()
+  if (!sharp) {
+    console.log('sharp not found (set SHARP_PATH or install web deps): PNGs NOT regenerated, existing ones kept')
+    process.exit(0)
   }
-  for (const [name, png] of Object.entries(files)) {
-    writeFileSync(path.join(OUT, name), png)
-    console.log(name, png.length, 'bytes')
+  const png = (s, size) => sharp(Buffer.from(s), { density: (72 * size) / 512 }).resize(size, size).png({ compressionLevel: 9 }).toBuffer()
+  const jobs = [
+    [MOBILE_OUT, 'icon.png', iconSvg({ corner: 0 }), 1024],
+    [MOBILE_OUT, 'android-icon-foreground.png', foregroundSvg(), 1024],
+    [MOBILE_OUT, 'android-icon-background.png', backgroundSvg(), 1024],
+    [MOBILE_OUT, 'android-icon-monochrome.png', monochromeSvg(), 1024],
+    [MOBILE_OUT, 'splash-icon.png', iconSvg({ corner: 112, inset: 40 }), 1024],
+    [MOBILE_OUT, 'favicon.png', iconSvg(), 48],
+    [WEB_OUT, 'icon-192.png', iconSvg(), 192],
+    [WEB_OUT, 'icon-512.png', iconSvg(), 512],
+    [WEB_OUT, 'icon-maskable-512.png', iconSvg({ corner: 0, scale: 0.7 }), 512],
+    [WEB_OUT, 'apple-touch-icon.png', iconSvg({ corner: 0 }), 180],
+    [WEB_OUT, 'favicon.png', iconSvg(), 48],
+  ]
+  for (const [dir, name, s, size] of jobs) {
+    const buf = await png(s, size)
+    writeFileSync(path.join(dir, name), buf)
+    console.log(path.relative(path.join(HERE, '..', '..'), path.join(dir, name)), size, buf.length, 'bytes')
   }
 }

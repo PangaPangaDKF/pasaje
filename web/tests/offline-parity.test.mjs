@@ -3,9 +3,28 @@
 // offline signature would never verify on the server. Many random inputs + the server verifies the phone's signature.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { Keypair } from "@solana/web3.js";
 import * as WEB from "../lib/offline.ts";
-import * as API from "../../api/src/offline-builder.mjs";
+
+// The api module's bare imports (@solana/web3.js, @noble/*) resolve from api/node_modules. In a checkout where api/
+// has no node_modules (e.g. a web-only lane worktree), fall back to web/node_modules ONLY after the normal lookup
+// failed, so with api deps installed nothing changes.
+const API_DIR = new URL("../../api/", import.meta.url).href;
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    try {
+      return nextResolve(specifier, context);
+    } catch (err) {
+      const bare = !specifier.startsWith(".") && !specifier.startsWith("/") && !specifier.includes(":");
+      if (err?.code === "ERR_MODULE_NOT_FOUND" && bare && context.parentURL?.startsWith(API_DIR)) {
+        return nextResolve(specifier, { ...context, parentURL: import.meta.url });
+      }
+      throw err;
+    }
+  },
+});
+const API = await import("../../api/src/offline-builder.mjs");
 
 const pk = () => Keypair.generate().publicKey.toBase58();
 const UNITS = ["Unidad 14", "  UNIDAD   14 ", "14", "ruta-este 3", "a".repeat(32), "Petare 2"];

@@ -11,6 +11,7 @@ import { buzz, notifyLocal, prepareNotifications } from '@/pasaje/native'
 import { parseQrPayload } from '@/pasaje/offline-builder'
 import { api, config, loadDriverUnit, notifier, saveDriverUnit, useRider } from '@/pasaje/runtime'
 import { connectSse } from '@/pasaje/sse'
+import { C } from '@/pasaje/theme'
 import { BigButton, Body, Busy, Field, GREEN, Notice, QrScanner, Screen, Title, useAction } from '@/pasaje/ui'
 import { payUrl, resolveUnit, unitLabel } from '@/pasaje/units'
 
@@ -108,7 +109,14 @@ function DriverPanel({ unit, onExit }: { unit: UnitInfo; onExit: () => void }) {
     <Screen>
       <View className="flex-row items-center justify-between">
         <Title>{name}</Title>
-        <Text className={`text-base font-semibold ${status === 'conectado' ? 'text-emerald-700' : 'text-amber-700'}`}>
+        <Text
+          className="overflow-hidden rounded-full px-3 py-1 text-base font-bold"
+          style={{
+            borderColor: status === 'conectado' ? C.green2 : C.line,
+            borderWidth: 1,
+            color: status === 'conectado' ? C.green : C.amber,
+          }}
+        >
           {status === 'conectado' ? '● En vivo' : status === 'reconectando' ? 'Reconectando…' : 'Conectando…'}
         </Text>
       </View>
@@ -116,15 +124,22 @@ function DriverPanel({ unit, onExit }: { unit: UnitInfo; onExit: () => void }) {
       {owner && owner === unit.driver ? <Notice kind="ok" text="Esta billetera es la del chofer de la unidad." /> : null}
 
       {flash ? (
-        <View className="gap-1 rounded-3xl bg-emerald-600 p-6">
-          <Text className="text-3xl font-extrabold text-white">{fareCard(flash, unit.name).title}</Text>
-          <Text className="text-xl text-emerald-50">{`${fareCard(flash, unit.name).detail} · ${haceText(flash.confirmed_at)}`}</Text>
+        <View className="gap-1 rounded-3xl p-6" style={{ backgroundColor: C.green }}>
+          <Text className="text-3xl font-extrabold" style={{ color: C.ink }}>
+            {fareCard(flash, unit.name).title}
+          </Text>
+          <Text className="text-xl font-semibold" style={{ color: C.ink }}>
+            {`${fareCard(flash, unit.name).detail} · ${haceText(flash.confirmed_at)}`}
+          </Text>
         </View>
       ) : null}
 
+      {/* The unit QR stays black on white: cameras need the contrast. */}
       <View className="items-center gap-2 rounded-3xl bg-white p-4">
-        <QRCode color="#064E3B" quietZone={12} size={260} value={payUrl(config.web, unit.name)} />
-        <Text className="text-center text-xl font-bold text-neutral-900">{`Paga tu pasaje · ${name}`}</Text>
+        <QRCode color="#000000" quietZone={12} size={260} value={payUrl(config.web, unit.name)} />
+        <Text className="text-center text-xl font-extrabold" style={{ color: C.ink }}>
+          {`Paga tu pasaje · ${name}`}
+        </Text>
       </View>
 
       <BigButton icon="scan" label="Escanear pago sin internet" hint="El pasajero te muestra su QR firmado" onPress={() => setScan(true)} />
@@ -132,16 +147,20 @@ function DriverPanel({ unit, onExit }: { unit: UnitInfo; onExit: () => void }) {
       {relayed ? <Notice kind="ok" text={`Pago sin internet cobrado${relayed.duplicate ? ' (ya estaba registrado)' : ''}. ${relayed.mensaje ?? ''}`} /> : null}
       {action.error ? <Notice kind="error" text={action.error} /> : null}
 
-      <Text className="text-2xl font-bold text-neutral-900 dark:text-white">{`Hoy: ${today} ${today === 1 ? 'pasaje' : 'pasajes'}`}</Text>
+      <Text className="text-2xl font-extrabold" style={{ color: C.text }}>
+        {`Hoy: ${today} ${today === 1 ? 'pasaje' : 'pasajes'}`}
+      </Text>
       {fares.length === 0 ? <Body>Todavía no hay pasajes hoy.</Body> : null}
       {fares.slice(0, 30).map((e) => {
         const c = fareCard(e, unit.name)
         return (
-          <View className="rounded-2xl border border-emerald-600 p-4" key={e.key}>
-            <Text className="text-xl font-bold" style={{ color: GREEN }}>
+          <View className="rounded-3xl p-4" key={e.key} style={{ backgroundColor: C.surface, borderColor: C.green, borderWidth: 2 }}>
+            <Text className="text-xl font-extrabold" style={{ color: GREEN }}>
               {c.title}
             </Text>
-            <Text className="text-base text-neutral-700 dark:text-neutral-200">{`${c.detail}${e.hora ? ` · ${e.hora}` : ''} · ${haceText(e.confirmed_at)}`}</Text>
+            <Text className="text-base" style={{ color: C.muted }}>
+              {`${c.detail}${e.hora ? ` · ${e.hora}` : ''} · ${haceText(e.confirmed_at)}`}
+            </Text>
           </View>
         )
       })}

@@ -1,33 +1,78 @@
 // Pasaje UI kit: VERY big buttons, big numbers, Spanish, one decision per screen (UI SPEC 2026-11-28).
+// Identity (owner 2026-11-28): Solana purple -> green gradient on AMOLED black, Seeker-app look, haptic tick on press.
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import * as Linking from 'expo-linking'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import Svg, { Defs, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg'
 
 import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-button'
 
 import { errorText } from './api.ts'
 import { explorerTx } from './config.ts'
+import { tap } from './native.ts'
 import { config, useRider } from './runtime.ts'
+import { C, GRADIENT, splitCount } from './theme.ts'
 
-export const GREEN = '#059669'
+/** Pasaje green (Solana #14F195): success marks, live status, links on black. */
+export const GREEN = C.green
 type IconName = ComponentProps<typeof Ionicons>['name']
+
+/** Fills its (relative, overflow-hidden) parent with the Solana gradient. */
+export function GradientFill({ radius = 0 }: { radius?: number }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Svg height="100%" width="100%">
+        <Defs>
+          <LinearGradient id="psj-fill" x1="0" x2="1" y1="0" y2="1">
+            <Stop offset="0" stopColor={GRADIENT[0]} />
+            <Stop offset="1" stopColor={GRADIENT[1]} />
+          </LinearGradient>
+        </Defs>
+        <Rect fill="url(#psj-fill)" height="100%" rx={radius} width="100%" />
+      </Svg>
+    </View>
+  )
+}
+
+/** A number drawn in gradient text (the big fare counter). Decorative: the parent carries the accessible label. */
+export function GradientNumber({ value, size = 104 }: { value: string; size?: number }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ height: Math.round(size * 1.1), width: '100%' }}>
+      <Svg height="100%" width="100%">
+        <Defs>
+          <LinearGradient id="psj-num" x1="0" x2="1" y1="0" y2="1">
+            <Stop offset="0" stopColor={GRADIENT[0]} />
+            <Stop offset="1" stopColor={GRADIENT[1]} />
+          </LinearGradient>
+        </Defs>
+        <SvgText fill="url(#psj-num)" fontSize={size} fontWeight="900" textAnchor="middle" x="50%" y={Math.round(size * 0.9)}>
+          {value}
+        </SvgText>
+      </Svg>
+    </View>
+  )
+}
 
 export function Screen({ children }: { children: ReactNode }) {
   return (
     <ScrollView
-      className="flex-1 bg-white dark:bg-black"
-      contentContainerClassName="gap-4 px-4 py-4"
+      className="flex-1"
+      contentContainerClassName="gap-5 px-5 py-5"
       contentContainerStyle={{ flexGrow: 1 }}
       keyboardShouldPersistTaps="handled"
+      style={{ backgroundColor: C.bg }}
     >
       {children}
     </ScrollView>
   )
 }
 
-/** Home / primary action: full width, at least 88 dp tall, 24 sp label. */
+/**
+ * Home / primary action: full width, at least 88 dp tall, 24 sp bold label.
+ * primary = Solana gradient + black ink · secondary = outline on surface · danger = coral + black ink.
+ */
 export function BigButton({
   label,
   hint,
@@ -45,54 +90,101 @@ export function BigButton({
   variant?: 'primary' | 'secondary' | 'danger'
   testID?: string
 }) {
-  const bg = { primary: 'bg-emerald-600', secondary: 'bg-neutral-200 dark:bg-neutral-800', danger: 'bg-red-600' }[variant]
-  const fg = variant === 'secondary' ? 'text-neutral-900 dark:text-white' : 'text-white'
+  const ink = variant === 'secondary' ? C.text : C.ink
+  const hintColor = variant === 'secondary' ? C.muted : C.ink
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
+      accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => {
+        tap()
+        onPress()
+      }}
       testID={testID}
-      className={`min-h-[88px] flex-row items-center gap-4 rounded-3xl px-5 py-4 ${bg} ${disabled ? 'opacity-50' : ''}`}
+      className={`min-h-[88px] flex-row items-center gap-4 overflow-hidden px-6 py-5 ${disabled ? 'opacity-50' : ''}`}
+      style={({ pressed }) => [
+        { borderRadius: 28, transform: [{ scale: pressed ? 0.98 : 1 }] },
+        variant === 'secondary' && { backgroundColor: C.surface, borderColor: C.purple, borderWidth: 2 },
+        variant === 'danger' && { backgroundColor: C.danger },
+      ]}
     >
-      {icon ? <Ionicons color={variant === 'secondary' ? GREEN : '#FFFFFF'} name={icon} size={36} /> : null}
+      {variant === 'primary' ? <GradientFill radius={28} /> : null}
+      {icon ? <Ionicons color={variant === 'secondary' ? C.green : C.ink} name={icon} size={38} /> : null}
       <View className="flex-1">
-        <Text className={`text-2xl font-bold ${fg}`}>{label}</Text>
-        {hint ? <Text className={`text-base ${variant === 'secondary' ? 'text-neutral-600 dark:text-neutral-300' : 'text-emerald-50'}`}>{hint}</Text> : null}
+        <Text className="text-2xl font-extrabold" style={{ color: ink }}>
+          {label}
+        </Text>
+        {hint ? (
+          <Text className="text-base font-semibold" style={{ color: hintColor }}>
+            {hint}
+          </Text>
+        ) : null}
       </View>
     </Pressable>
   )
 }
 
+/** The big fare counter: the number in Solana-gradient text on black, inside a gradient border. */
 export function Counter({ text, sub }: { text: string | null; sub?: string | null }) {
+  const parts = splitCount(text)
   return (
-    <View className="items-center gap-1 rounded-3xl bg-emerald-50 px-4 py-6 dark:bg-emerald-950">
-      <Ionicons color={GREEN} name="ticket" size={40} />
-      <Text accessibilityRole="header" className="text-center text-4xl font-extrabold text-emerald-800 dark:text-emerald-100">
-        {text ?? '—'}
-      </Text>
-      {sub ? <Text className="text-center text-base text-emerald-900 dark:text-emerald-200">{sub}</Text> : null}
+    <View className="overflow-hidden p-[2px]" style={{ borderRadius: 32 }}>
+      <GradientFill radius={32} />
+      <View
+        accessible
+        accessibilityLabel={[text ?? '—', sub].filter(Boolean).join('. ')}
+        accessibilityRole="header"
+        className="items-center gap-1 px-4 py-6"
+        style={{ backgroundColor: C.bg, borderRadius: 30 }}
+      >
+        <Ionicons color={C.green} name="ticket" size={36} />
+        {parts ? (
+          <>
+            {parts.before ? <Text className="text-center text-xl font-semibold" style={{ color: C.muted }}>{parts.before}</Text> : null}
+            <GradientNumber value={parts.count} />
+            {parts.after ? <Text className="text-center text-xl font-semibold" style={{ color: C.muted }}>{parts.after}</Text> : null}
+          </>
+        ) : (
+          <Text className="text-center text-3xl font-extrabold" style={{ color: C.text }}>
+            {text ?? '—'}
+          </Text>
+        )}
+        {sub ? <Text className="text-center text-base" style={{ color: C.muted }}>{sub}</Text> : null}
+      </View>
     </View>
   )
 }
 
 export function Title({ children }: { children: ReactNode }) {
-  return <Text className="text-3xl font-bold text-neutral-900 dark:text-white">{children}</Text>
+  return (
+    <Text className="text-3xl font-extrabold" style={{ color: C.text }}>
+      {children}
+    </Text>
+  )
 }
 export function Body({ children }: { children: ReactNode }) {
-  return <Text className="text-lg leading-relaxed text-neutral-700 dark:text-neutral-200">{children}</Text>
+  return (
+    <Text className="text-lg leading-relaxed" style={{ color: C.text }}>
+      {children}
+    </Text>
+  )
 }
 
 export function Notice({ kind, text }: { kind: 'ok' | 'error' | 'warning' | 'info'; text: string }) {
-  const color = {
-    error: 'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-100',
-    info: 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-100',
-    ok: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100',
-    warning: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100',
+  const [backgroundColor, color] = {
+    error: [C.badBg, C.badText],
+    info: [C.infoBg, C.infoText],
+    ok: [C.okBg, C.okText],
+    warning: [C.warnBg, C.warnText],
   }[kind]
-  return <Text className={`rounded-2xl p-4 text-lg ${color}`}>{text}</Text>
+  return (
+    <Text className="overflow-hidden rounded-2xl p-4 text-lg" style={{ backgroundColor, color }}>
+      {text}
+    </Text>
+  )
 }
 
 export function Field({
@@ -109,17 +201,21 @@ export function Field({
   numeric?: boolean
 }) {
   return (
-    <View className="gap-1">
-      <Text className="text-base text-neutral-600 dark:text-neutral-300">{label}</Text>
+    <View className="gap-2">
+      <Text className="text-base font-semibold" style={{ color: C.muted }}>
+        {label}
+      </Text>
       <TextInput
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}
-        className="rounded-2xl border border-neutral-300 px-4 py-4 text-2xl text-neutral-900 dark:border-neutral-700 dark:text-white"
+        className="min-h-[64px] rounded-3xl px-5 py-4 text-2xl"
         keyboardType={numeric ? 'number-pad' : 'default'}
         onChangeText={onChange}
         placeholder={placeholder}
-        placeholderTextColor="#9CA3AF"
+        placeholderTextColor="#8A8AA0"
+        selectionColor={C.purple}
+        style={{ backgroundColor: C.surface, borderColor: C.line, borderWidth: 2, color: C.text }}
         value={value}
       />
     </View>
@@ -129,19 +225,30 @@ export function Field({
 export function Busy({ text }: { text: string }) {
   return (
     <View className="flex-row items-center gap-3 p-2">
-      <ActivityIndicator color={GREEN} size="large" />
-      <Text className="text-lg text-neutral-700 dark:text-neutral-200">{text}</Text>
+      <ActivityIndicator color={C.green} size="large" />
+      <Text className="text-lg" style={{ color: C.text }}>
+        {text}
+      </Text>
     </View>
   )
 }
 
-/** Big green check + main line ("Te quedan 24 pasajes") + explorer link. */
+/** Big green check on a gradient halo + main line ("Te quedan 24 pasajes") + explorer link. */
 export function Success({ title, line, signature, children }: { title: string; line?: string | null; signature?: string; children?: ReactNode }) {
   return (
     <View className="items-center gap-4 py-4">
-      <Ionicons color={GREEN} name="checkmark-circle" size={140} />
-      <Text className="text-center text-3xl font-extrabold text-neutral-900 dark:text-white">{title}</Text>
-      {line ? <Text className="text-center text-4xl font-extrabold text-emerald-700 dark:text-emerald-300">{line}</Text> : null}
+      <View className="items-center justify-center overflow-hidden" style={{ borderRadius: 80, height: 160, width: 160 }}>
+        <GradientFill radius={80} />
+        <Ionicons color={C.ink} name="checkmark" size={110} />
+      </View>
+      <Text className="text-center text-3xl font-extrabold" style={{ color: C.text }}>
+        {title}
+      </Text>
+      {line ? (
+        <Text className="text-center text-4xl font-extrabold" style={{ color: C.green }}>
+          {line}
+        </Text>
+      ) : null}
       {signature ? <TxLink signature={signature} /> : null}
       {children}
     </View>
@@ -151,9 +258,9 @@ export function Success({ title, line, signature, children }: { title: string; l
 export function TxLink({ signature }: { signature: string }) {
   return (
     <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(explorerTx(signature, config))}>
-      <View className="flex-row items-center gap-2 p-2">
-        <Ionicons color={GREEN} name="open-outline" size={20} />
-        <Text className="text-lg underline" style={{ color: GREEN }}>
+      <View className="min-h-[48px] flex-row items-center gap-2 p-2">
+        <Ionicons color={C.purpleText} name="open-outline" size={20} />
+        <Text className="text-lg font-semibold underline" style={{ color: C.purpleText }}>
           Ver la transacción en el explorador
         </Text>
       </View>
