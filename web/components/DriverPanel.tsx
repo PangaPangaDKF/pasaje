@@ -1,6 +1,6 @@
 "use client";
 // Driver (UI SPEC 2026-11-28): unit QR, "Activar avisos", live green "Pasaje recibido" cards (notifier SSE + vibration +
-// sound + notification), "Escanear pago sin internet". Nothing else (+ the support bubble).
+// sound + notification). Offline payments arrive by SMS (scan button hidden, ?escanear=1). Nothing else (+ the support bubble).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { API_BASE, NOTIFIER_BASE } from "@/lib/config";
@@ -54,6 +54,8 @@ export function DriverPanel({ unitName }: { unitName: string }) {
   const [alerts, setAlerts] = useState<{ on: boolean; perm: string }>({ on: false, perm: "default" });
   const [flash, setFlash] = useState<string | null>(null);
   const [scan, setScan] = useState(false);
+  const [showScan, setShowScan] = useState(false);
+  useEffect(() => { setShowScan(new URLSearchParams(window.location.search).get("escanear") === "1"); }, []);
   const [redeem, setRedeem] = useState<{ s: "working" } | { s: "ok"; text: string } | { s: "error"; text: string } | null>(null);
   const audio = useRef<AudioContext | null>(null);
   const swReg = useRef<ServiceWorkerRegistration | null>(null);
@@ -211,7 +213,8 @@ export function DriverPanel({ unitName }: { unitName: string }) {
         </p>
       )}
 
-      <button className="btn btn--secondary btn--block" type="button" onClick={() => { setRedeem(null); setScan(true); }}>Escanear pago sin internet</button>
+      {/* owner 2026-11-28: the driver does not need a scan button; offline payments arrive by SMS. Kept only behind ?escanear=1 for tests. */}
+      {showScan ? <button className="btn btn--secondary btn--block" type="button" onClick={() => { setRedeem(null); setScan(true); }}>Escanear pago sin internet</button> : null}
       {redeem ? (
         <p className={`note ${redeem.s === "ok" ? "note--ok" : redeem.s === "error" ? "note--bad" : ""}`} role="status">
           {redeem.s === "working" ? "Verificando la firma del pasajero y enviando a Solana…" : redeem.text}
