@@ -174,3 +174,17 @@ Driver page: unit QR, live green "Pasaje recibido" cards, scan offline QR. No ot
   automatically in USDC from the plan revenue (machine-to-machine), instead of a manual Bs float. Demo: the mock
   aggregator answers 402 with a price → Pasaje's agent pays on the local chain → retries → message processed; recorded as
   provider_commission. Real x402 libs: @x402/core|svm|fetch|express 2.32.0, solana-mpp (SendAI). AFTER the MVP core.
+
+## OWNER DECISIONS 2026-11-28 (Supabase, Firecrawl, style)
+- SUPABASE is the database/history layer: use the official CLI as a dev dependency (`npm install supabase --save-dev`,
+  `supabase init`, migrations from supabase/schema.sql: units, riders, payments (unique sig+ix), rail_credits,
+  provider_commissions, handoffs, coros) and run it LOCAL with only the needed services (postgres, rest, realtime, auth;
+  exclude studio/imgproxy/edge-runtime/logflare/vector/inbucket) because the PC has 4 GB for Linux. The notifier writes
+  payments, the SMS gateway writes provider commissions, the support bot writes hand-offs; the driver page and rider
+  history read them. Cloud project later with the owner's keys. (Claude plugin supabase-community/supabase-plugin only
+  if needed; it requires the owner's Supabase account.)
+- FIRECRAWL where useful: live USDC/Bs rate for set_rate (oracle) — prefer the keyless path (Firecrawl Cloud/CLI scrape
+  without signup per its README, or Firecrawl Local) — and the fare-change monitor; label clearly what is live.
+- STYLE: the app identity is a BUS + a PHONE PAYING (icon, splash, hero). Solana colors (purple #9945FF → green
+  #14F195 gradients on black), Seeker-app look: AMOLED black, big rounded buttons, bold type, high contrast, haptics on
+  mobile. Same identity on web, Coco mini-app and the native app.
