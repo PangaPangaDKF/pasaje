@@ -1,0 +1,51 @@
+// API / network failures -> honest Spanish messages. Never turn a failure into a success.
+export type FailureKind = "offline" | "http" | "wallet" | "rejected";
+
+export class PasajeError extends Error {
+  kind: FailureKind;
+  code: string;
+  status: number;
+  extra: Record<string, unknown>;
+  constructor(kind: FailureKind, code: string, message: string, status = 0, extra: Record<string, unknown> = {}) {
+    super(message);
+    this.kind = kind;
+    this.code = code;
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
+const BY_CODE: Record<string, string> = {
+  UNIT_NOT_FOUND: "Esa unidad no está registrada en Pasaje.",
+  UNIT_INACTIVE: "Esa unidad no está activa ahora mismo.",
+  BAD_UNIT_NAME: "El nombre de la unidad no es válido.",
+  NO_PASS: "Todavía no tienes plan de pasajes. Compra uno primero.",
+  NOT_ENOUGH_FARES: "No te quedan pasajes suficientes. Compra un plan.",
+  NO_CONFIG: "El programa de Pasaje aún no está activo en devnet.",
+  PAUSED: "Los pagos están en pausa.",
+  RELAYER_DISABLED: "El servicio que paga la comisión (relayer) no está disponible. No se cobró nada.",
+  RELAY_FAILED: "La red no aceptó la transacción. No se cobró nada.",
+  RATE_STALE: "La tasa BCV está vieja; las ventas se reanudan cuando se actualice.",
+  RAIL_DISABLED: "Esta forma de pago no está disponible todavía.",
+  BAD_OWNER: "La dirección de la billetera no es válida.",
+  BAD_FARES: "Cantidad de pasajes no válida.",
+  KIND_MISMATCH: "Tu plan no corresponde a esta billetera.",
+  INTERNAL: "Error interno del servidor. No se cobró nada.",
+};
+
+export function messageFor(e: unknown): string {
+  if (e instanceof PasajeError) {
+    if (e.kind === "offline") return "Sin conexión con el servidor de Pasaje. Revisa tu internet e intenta de nuevo.";
+    if (e.kind === "rejected") return "Cancelaste la firma en tu billetera. No se cobró nada.";
+    if (e.kind === "wallet") return e.message || "Tu billetera no pudo firmar. No se cobró nada.";
+    return BY_CODE[e.code] ?? (e.message ? `Error: ${e.message}` : `Error ${e.status || ""}`.trim());
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Classify a wallet signing error (user rejection vs other). */
+export function walletError(err: unknown): PasajeError {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/reject|declin|cancel|denied/i.test(msg)) return new PasajeError("rejected", "USER_REJECTED", msg);
+  return new PasajeError("wallet", "WALLET_ERROR", `Tu billetera no pudo firmar: ${msg}`);
+}

@@ -1,0 +1,30 @@
+"use client";
+import type { PassInfo } from "@/lib/api";
+
+export function BalanceCard({ pass, loading, error, onRefresh }: { pass: PassInfo | null; loading: boolean; error: string | null; onRefresh: () => void }) {
+  const n = pass ? Number(pass.fares) : null;
+  return (
+    <section className="balance" aria-live="polite">
+      <span className="balance__kicker">Tu plan</span>
+      {error ? (
+        <>
+          <p className="balance__big balance__big--muted">—</p>
+          <p className="note note--bad">{error}</p>
+        </>
+      ) : n === null ? (
+        <p className="balance__big balance__big--muted">{loading ? "…" : "—"}</p>
+      ) : (
+        <>
+          <p className="balance__label">Te quedan</p>
+          <p className="balance__big">{n}</p>
+          <p className="balance__label">{n === 1 ? "pasaje" : "pasajes"}</p>
+          {pass?.price_per_fare_usdc ? <p className="balance__sub">{pass.price_per_fare_usdc} USDC por pasaje · {pass.rides_total} viajes pagados</p> : null}
+          {pass && !pass.exists ? <p className="balance__sub">Aún no tienes plan. Compra uno para empezar.</p> : null}
+        </>
+      )}
+      <button className="balance__refresh" type="button" onClick={onRefresh} disabled={loading} aria-label="Actualizar saldo">
+        {loading ? "Actualizando…" : "↻ Actualizar"}
+      </button>
+    </section>
+  );
+}

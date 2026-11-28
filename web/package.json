@@ -1,0 +1,37 @@
+{
+  "name": "pasaje-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pasaje MVP web app: rider (buy plan, pay by QR) + driver (QR, live fares). Talks only to the Pasaje API and notifier.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts tests/*.test.mjs",
+    "demo:stack": "node scripts/demo-stack.mjs"
+  },
+  "dependencies": {
+    "@solana-mobile/wallet-standard-mobile": "0.7.1",
+    "@solana/wallet-adapter-base": "0.9.27",
+    "@solana/wallet-adapter-phantom": "0.9.28",
+    "@solana/wallet-adapter-react": "0.15.39",
+    "@solana/wallet-adapter-react-ui": "0.9.39",
+    "@solana/web3.js": "1.98.4",
+    "next": "15.5.29",
+    "qr-scanner": "1.4.2",
+    "qrcode.react": "4.2.0",
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.12",
+    "@types/react": "19.1.16",
+    "@types/react-dom": "19.1.9",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
