@@ -46,7 +46,7 @@ export function makeServer({ intents, rails, relayer, operator, offline }) {
     ["POST", /^\/buy\/intent$/, async (_m, raw) => intents.buyIntent(parseJson(raw))],
     ["GET", /^\/pay\/status\/([^/]+)$/, async (m) => intents.payStatus(decodeURIComponent(m[1]))],
     // OFFLINE (durable nonce + partial signing): setup K slots, read them, redeem an offline-signed fare
-    ["POST", /^\/offline\/setup$/, async (_m, raw) => offline.setup(parseJson(raw))],
+    ["POST", /^\/offline\/setup$/, async (_m, raw, req) => offline.setup(parseJson(raw), { token: req.headers["x-relayer-token"] })],
     ["GET", /^\/offline\/slots\/([^/]+)$/, async (m) => offline.slots(decodeURIComponent(m[1]))],
     ["POST", /^\/offline\/redeem$/, async (_m, raw) => {
       const b = parseJson(raw);

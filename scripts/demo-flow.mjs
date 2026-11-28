@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { web3, creditPackIx, KIND } from "../api/src/program-contract.mjs";
-import { buildOfflineFare, signOffline, smsBody, qrPayload } from "../api/src/offline-builder.mjs";
+import { buildOfflineFare, signOffline, smsBody, qrPayload, signSetup } from "../api/src/offline-builder.mjs";
 import { personalSign, evmAddressOf } from "../api/src/evm.mjs";
 
 const KEYS = process.env.PSJ_KEYS || "/mnt/wsl/trabajo/psj-keys";
@@ -162,7 +162,11 @@ await step("3 Coco-style EVM payment (secp256k1 + pay_fare_evm)", async () => {
 let setup = null;
 let lastSms = null;
 await step("4 OFFLINE: slots + offline signature + SMS via mock aggregator", async () => {
-  setup = await post(`${API}/offline/setup`, { owner, k: 5 });
+  // setup is authenticated: the phone signs the challenge "PASAJE offline-setup|<owner>|<ts>" with the rider key
+  const ts = Math.floor(Date.now() / 1000);
+  const anon = await post(`${API}/offline/setup`, { owner, k: 5 }).then(() => null, (e) => e.status);
+  expect(anon === 401, `unauthenticated setup not refused (${anon})`);
+  setup = await post(`${API}/offline/setup`, { owner, k: 5, ts, proof: signSetup(owner, ts, rider.secretKey) });
   expect(setup.slots.length === 5, `expected 5 slots, got ${setup.slots.length}`);
   await post(`${SMS}/enroll-offline`, { phone_e164: PHONE, owner }, { authorization: enrollBearer });
   // --- phone goes OFFLINE: builds + signs with stored data only ---

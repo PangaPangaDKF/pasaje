@@ -3,6 +3,7 @@
 // Every refusal is a RelayError (HTTP 400 unless stated); malformed input never throws anything else.
 import { VersionedTransaction, PublicKey } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
+import { createHash } from "node:crypto";
 import {
   PROGRAM_ID, SECP256K1_PROGRAM_ID, COMPUTE_BUDGET_PROGRAM_ID, SYSTEM_PROGRAM_ID, SPONSORED, SCHEMAS,
   LAMPORTS_PER_SIGNATURE, DEFAULT_CU_PER_IX, SYSVAR_RECENT_BLOCKHASHES_ID, SYSTEM_ADVANCE_NONCE,
@@ -82,6 +83,10 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
     if (ix.programIdIndex >= n || ix.accountKeyIndexes.some((k) => k >= n)) refuse("BAD_TX", `instruction ${i}: account index out of bounds`);
   });
   const isWritable = (idx) => (idx < nSig ? idx < nSig - nRoSig : idx < n - nRoUnsig);
+  // every account key must be used by some instruction (the fee payer by the fee): no write-lock griefing / bloat
+  const used = new Set([0]);
+  for (const ix of ixs) { used.add(ix.programIdIndex); for (const k of ix.accountKeyIndexes) used.add(k); }
+  if (used.size !== n) refuse("BAD_TX", "an account key is not referenced by any instruction");
 
   // 2 · fee payer = relayer; the user signer (when the flow has one) is keys[1]
   if (!keys[0].equals(relayer)) refuse("WRONG_FEE_PAYER", "fee payer must be the relayer");
@@ -135,8 +140,8 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
     } else if (program.equals(SYSTEM_PROGRAM_ID) && data.length === 4 && Buffer.from(data).readUInt32LE(0) === SYSTEM_ADVANCE_NONCE) {
       // offline fare: AdvanceNonceAccount(nonce, RecentBlockhashes, authority = relayer) as instruction 0 only
       const nonceKey = acc.length === 3 ? keys[acc[0]].toBase58() : null;
-      const ok = i === 0 && advances.length === 0 && acc.length === 3 && acc[2] === 0 && acc[0] !== 0 && isWritable(acc[0]) &&
-        keys[acc[1]].equals(SYSVAR_RECENT_BLOCKHASHES_ID) && rules.nonceOwners?.has?.(nonceKey);
+      const ok = i === 0 && advances.length === 0 && acc.length === 3 && acc[2] === 0 && acc[0] >= nSig && isWritable(acc[0]) &&
+        keys[acc[1]].equals(SYSVAR_RECENT_BLOCKHASHES_ID) && !isWritable(acc[1]) && rules.nonceOwners?.has?.(nonceKey);
       if (!ok) refuse("NONCE", `instruction ${i}: AdvanceNonceAccount only as instruction 0, on a nonce account of this relayer, authority = relayer`);
       advances.push({ index: i, nonce: nonceKey, owner: rules.nonceOwners.get(nonceKey) });
     } else if (program.equals(SYSTEM_PROGRAM_ID)) {
@@ -202,6 +207,11 @@ export function inspectTransaction(bytes, relayer, rules = DEFAULT_RULES) {
     const a = advances[0];
     if (flow.name !== "pay_fare" || ixs.length !== 2 || flow.index !== 1) refuse("NONCE", "a nonce advance must be followed by exactly one pay_fare and nothing else");
     if (!hasUser || nSig !== 2 || !keys[USER].equals(new PublicKey(a.owner))) refuse("NONCE", "this nonce account belongs to another rider");
+    // the canonical offline fare (api/src/offline-builder.mjs): 1 fare, no reference account, fare_ref bound to this nonce
+    const ref = createHash("sha256").update(`pasaje-offline|${a.nonce}|${msg.recentBlockhash}`).digest().subarray(0, 16);
+    if (flow.acc.length !== schema.accounts || flow.data[8] !== 1 || !flow.data.subarray(9, 25).equals(ref)) {
+      refuse("NONCE", "an offline fare must be exactly 1 fare with the fare_ref of its nonce and no reference account");
+    }
     nonceFlow = { nonce: a.nonce, owner: a.owner, value: msg.recentBlockhash };
   }
   let rentSponsor = null;

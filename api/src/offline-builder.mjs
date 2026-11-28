@@ -40,15 +40,27 @@ export function b58encode(bytes) {
   while (n > 0n) { out = ALPHA[Number(n % 58n)] + out; n /= 58n; }
   return "1".repeat(zeros) + out;
 }
-export function b58decode(str) {
-  if (typeof str !== "string" || !/^[1-9A-HJ-NP-Za-km-z]+$/.test(str)) throw new Error("not base58");
+/** Strict base58 decode. `maxLen` bounds the INPUT before any BigInt work (agy-offline #6: O(L^2) on huge strings). */
+export function b58decode(str, maxLen = 128) {
+  if (typeof str !== "string" || str.length === 0 || str.length > maxLen || !/^[1-9A-HJ-NP-Za-km-z]+$/.test(str)) throw new Error("not base58 (or too long)");
   let n = 0n;
   for (const c of str) n = n * 58n + BigInt(ALPHA.indexOf(c));
   const bytes = [];
-  while (n > 0n) { bytes.unshift(Number(n % 256n)); n /= 256n; }
+  while (n > 0n) { bytes.push(Number(n % 256n)); n /= 256n; }
+  bytes.reverse();
   let zeros = 0;
   while (zeros < str.length && str[zeros] === "1") zeros++;
   return Uint8Array.from([...new Array(zeros).fill(0), ...bytes]);
+}
+/** A canonical Solana public key: base58 of EXACTLY 32 bytes that re-encodes to the same string (agy-offline #8). */
+export function isPubkey(s) {
+  if (typeof s !== "string" || s.length < 32 || s.length > 44) return false;
+  try { const b = b58decode(s, 44); return b.length === 32 && b58encode(b) === s; } catch { return false; }
+}
+/** A 64-byte Ed25519 signature in base58 is 64..88 characters; anything else is refused before decoding. */
+export function decodeSignature(s) {
+  if (typeof s !== "string" || s.length < 64 || s.length > 88) return null;
+  try { const b = b58decode(s, 88); return b.length === 64 ? b : null; } catch { return null; }
 }
 
 export function pdas(programId = DEFAULT_PROGRAM_ID) {
@@ -106,8 +118,8 @@ export function signOffline(bytes, secretKey) {
 /** Server side: strict RFC 8032 verification against the frozen bytes and the expected rider. */
 export function verifyOffline(bytes, signatureB58, rider) {
   try {
-    const sig = b58decode(signatureB58);
-    if (sig.length !== 64) return false;
+    const sig = decodeSignature(signatureB58);
+    if (!sig) return false;
     return ed25519.verify(sig, bytes, new PublicKey(rider).toBytes(), { zip215: false });
   } catch { return false; }
 }
@@ -116,8 +128,26 @@ export function verifyOffline(bytes, signatureB58, rider) {
 export const smsBody = ({ unitName, k, signature }) => `PSJ ${normalizeUnit(unitName)} ${k} ${signature}`;
 /** Signed-QR payload the DRIVER's page scans: "PSJ1.<rider>.<unit with spaces as _>.<k>.<signature>". */
 export const qrPayload = ({ rider, unitName, k, signature }) => `PSJ1.${new PublicKey(rider).toBase58()}.${normalizeUnit(unitName).replace(/ /g, "_")}.${k}.${signature}`;
+export const OFFLINE_K = 5; // slots per rider (api/src/offline.mjs K_SLOTS, relayer MAX_SLOTS)
 export function parseQrPayload(s) {
-  const m = /^PSJ1\.([1-9A-HJ-NP-Za-km-z]{32,44})\.([A-Za-z0-9_-]{1,32})\.(\d)\.([1-9A-HJ-NP-Za-km-z]{60,90})$/.exec(String(s ?? "").trim());
+  const str = String(s ?? "").trim();
+  if (str.length > 200) return null;
+  const m = /^PSJ1\.([1-9A-HJ-NP-Za-km-z]{32,44})\.([A-Za-z0-9_-]{1,32})\.(\d)\.([1-9A-HJ-NP-Za-km-z]{64,88})$/.exec(str);
   if (!m) return null;
-  return { owner: m[1], unit: m[2].replace(/_/g, " "), k: Number(m[3]), signature: m[4] };
+  const k = Number(m[3]);
+  let unit;
+  try { unit = normalizeUnit(m[2].replace(/_/g, " ")); } catch { return null; }
+  if (!isPubkey(m[1]) || k >= OFFLINE_K || !decodeSignature(m[4])) return null;
+  return { owner: m[1], unit, k, signature: m[4] };
+}
+
+/** Setup challenge (web/lib/offline.ts setupMessage): proves the caller holds the rider key before any rent is spent. */
+export const setupMessage = (owner, ts) => `PASAJE offline-setup|${owner}|${ts}`;
+export const signSetup = (owner, ts, secretKey) => b58encode(ed25519.sign(enc.encode(setupMessage(owner, ts)), Uint8Array.from(secretKey).subarray(0, 32)));
+export function verifySetup(owner, ts, proof) {
+  try {
+    const sig = decodeSignature(proof);
+    if (!sig || !isPubkey(owner) || !Number.isSafeInteger(ts)) return false;
+    return ed25519.verify(sig, enc.encode(setupMessage(owner, ts)), new PublicKey(owner).toBytes(), { zip215: false });
+  } catch { return false; }
 }
