@@ -26,7 +26,7 @@ Driver page: `new EventSource(".../driver/Unidad%2014/stream").addEventListener(
 | Channel | Works now | Needs |
 |---|---|---|
 | SSE driver stream | yes (always on) | — |
-| Payments store | local JSONL `~/.local/share/pasaje/payments.jsonl` (+ `events.jsonl` for idempotency) | `SUPABASE_URL` + `SUPABASE_KEY` (service role, server only) → table `payments`, upsert ignore-duplicates on `(sig, ix)`; schema in `../supabase/schema.sql` |
+| Payments store | local JSONL `~/.local/share/pasaje/payments.jsonl` (+ `events.jsonl` for idempotency) | `SUPABASE_URL` + `SUPABASE_KEY` (service role, server only) → table `payments`, upsert ignore-duplicates on `(sig, ix)`; schema in `../supabase/migrations/20261128000000_pasaje_init.sql` |
 | Telegram bot | code + tests with fake fetch | `TELEGRAM_TOKEN_FILE` (file, mode 600) + `TELEGRAM_CHAT_ID` or `TELEGRAM_UNIT_CHATS` |
 | Coco push | code + tests with fake gateway — **needs Coco account** | definition `pasaje_recibido` via Coco MCP `create_notification` → `COCO_GATEWAY_URL`/`COCO_GATEWAY_TOKEN`; `COCO_DRIVER_ADDRESSES` (unit → 0x). Drivers opt in from the wallet sheet |
 

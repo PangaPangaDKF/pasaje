@@ -1,0 +1,13 @@
+{
+  "name": "pasaje",
+  "private": true,
+  "description": "Pasaje monorepo root: Supabase CLI for database migrations (each service keeps its own package.json).",
+  "scripts": {
+    "db:start": "supabase start -x studio,imgproxy,edge-runtime,logflare,vector,inbucket,supavisor",
+    "db:push": "supabase db push",
+    "db:diff": "supabase db diff"
+  },
+  "devDependencies": {
+    "supabase": "^3.4.0"
+  }
+}

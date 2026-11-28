@@ -177,7 +177,7 @@ Driver page: unit QR, live green "Pasaje recibido" cards, scan offline QR. No ot
 
 ## OWNER DECISIONS 2026-11-28 (Supabase, Firecrawl, style)
 - SUPABASE is the database/history layer: use the official CLI as a dev dependency (`npm install supabase --save-dev`,
-  `supabase init`, migrations from supabase/schema.sql: units, riders, payments (unique sig+ix), rail_credits,
+  `supabase init`, migrations from supabase/migrations/20261128000000_pasaje_init.sql: units, riders, payments (unique sig+ix), rail_credits,
   provider_commissions, handoffs, coros) and run it LOCAL with only the needed services (postgres, rest, realtime, auth;
   exclude studio/imgproxy/edge-runtime/logflare/vector/inbucket) because the PC has 4 GB for Linux. The notifier writes
   payments, the SMS gateway writes provider commissions, the support bot writes hand-offs; the driver page and rider

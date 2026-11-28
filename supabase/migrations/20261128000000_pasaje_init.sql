@@ -96,3 +96,36 @@ create table if not exists public.provider_commissions (
 );
 alter table public.provider_commissions enable row level security;
 -- no policies: only the service role (server) reads/writes; anon/authenticated get nothing.
+
+-- ── Support bot hand-offs (soporte/): a person takes over the chat; phones/PINs are redacted before insert ──
+create table if not exists public.handoffs (
+  id bigint generated always as identity primary key,
+  session text not null,
+  intent text,
+  summary text not null,           -- redacted (no phones, PINs, secrets)
+  status text not null default 'open' check (status in ('open', 'taken', 'closed')),
+  created_at timestamptz not null default now()
+);
+alter table public.handoffs enable row level security;   -- server (service role) only: no public policies
+
+-- ── Live USDC/Bs rate history + rider rate alerts (extra benefit) ──
+create table if not exists public.rate_history (
+  id bigint generated always as identity primary key,
+  source text not null,            -- 'bcv' | 'market' | 'manual'
+  bs_per_usd numeric(14, 4) not null check (bs_per_usd > 0),
+  observed_at timestamptz not null default now()
+);
+alter table public.rate_history enable row level security;
+create policy "rate history is public" on public.rate_history for select using (true);
+
+create table if not exists public.rate_alerts (
+  id bigint generated always as identity primary key,
+  owner text not null,             -- rider pubkey or Coco address
+  threshold_pct numeric(5, 2) not null default 2.00 check (threshold_pct > 0),
+  channel text not null default 'app' check (channel in ('app', 'coco', 'telegram')),
+  active boolean not null default true,
+  last_notified_rate numeric(14, 4),
+  created_at timestamptz not null default now(),
+  unique (owner, channel)
+);
+alter table public.rate_alerts enable row level security;   -- server only
