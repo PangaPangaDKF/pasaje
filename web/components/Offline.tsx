@@ -10,13 +10,12 @@ import type { useOfflineKit } from "./useOffline";
 
 type KitState = ReturnType<typeof useOfflineKit>;
 
-/** Home card (online): "Preparar pagos sin internet" + "Pagos offline disponibles: K". */
+/** "Preparar pago sin internet" screen (online): prepare/renew the offline slots + "Pagos offline disponibles: K". */
 export function OfflinePanel({ signer, off, onUseDevice }: { signer: Signer; off: KitState; onUseDevice: () => void }) {
   const [phone, setPhone] = useState("");
   if (signer.kind === "coco") {
     return (
       <section className="card card--quiet">
-        <h3 className="card__title">Pagar sin internet</h3>
         <p className="muted small">Dentro de Coco los pagos son en línea. Para pagar sin datos, abre Pasaje en el navegador de tu teléfono.</p>
       </section>
     );
@@ -24,7 +23,6 @@ export function OfflinePanel({ signer, off, onUseDevice }: { signer: Signer; off
   if (signer.kind !== "device") {
     return (
       <section className="card card--quiet">
-        <h3 className="card__title">Pagar sin internet</h3>
         <p className="muted small">Los pagos sin internet se firman con la billetera de este teléfono (tu billetera externa no abre sin datos).</p>
         <button className="btn btn--ghost btn--block" type="button" onClick={onUseDevice}>Usar billetera de este teléfono</button>
       </section>
@@ -33,10 +31,12 @@ export function OfflinePanel({ signer, off, onUseDevice }: { signer: Signer; off
   const k = off.available.length;
   return (
     <section className="card card--quiet">
-      <div className="card__row">
-        <h3 className="card__title">Pagar sin internet</h3>
-        {off.kit ? <span className={`badge ${k > 0 ? "badge--ok" : ""}`}>{k} listos</span> : null}
-      </div>
+      {off.kit ? (
+        <div className="card__row">
+          <span className="card__title">Pagos listos en este teléfono</span>
+          <span className={`badge ${k > 0 ? "badge--ok" : ""}`}>{k} listos</span>
+        </div>
+      ) : null}
       {off.kit ? (
         <p className="muted small">
           {offlineCountText(k)}. Sin datos, escanea el QR de la unidad y envía un SMS (o muestra tu QR al chofer).

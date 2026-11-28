@@ -2,6 +2,7 @@
 import { PasajeError } from "./errors.ts";
 import type { Quote } from "./format.ts";
 import type { OfflineKit } from "./offline.ts";
+import { unitListFrom, type UnitChoice } from "./units.ts";
 
 export interface PassInfo {
   owner: string;
@@ -152,6 +153,8 @@ export function pasajeApi(base: string, fetchImpl: FetchLike = fetch) {
     health: () => call<Health>(base, "/health", {}, fetchImpl),
     pass: (owner: string) => call<PassInfo>(base, `/pass/${encodeURIComponent(owner)}`, {}, fetchImpl),
     unit: (name: string) => call<UnitInfo>(base, `/units/${encodeURIComponent(name)}`, {}, fetchImpl),
+    /** "Elegir unidad": GET /units -> [{name, route, active}] (accepts `[...]` or `{units: [...]}`). */
+    units: async (): Promise<UnitChoice[]> => unitListFrom(await call<unknown>(base, "/units", {}, fetchImpl)),
     rails: () => call<{ rails: Rail[] }>(base, "/rails", {}, fetchImpl),
     buyOrder: (owner: string, fares: number) => post<BuyOrder>("/rails/solana-direct/order", { owner, fares }),
     payIntent: (unit: string, owner: string, fares = 1) => post<PayIntent>("/pay/intent", { unit, owner, kind: 0, fares }),

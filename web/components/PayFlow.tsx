@@ -11,6 +11,7 @@ import { usePass } from "./usePass";
 import { useApiHealth, isSimulated } from "./useHealth";
 import { StatusBanners } from "./StatusBanners";
 import { ConnectWallet } from "./ConnectWallet";
+import { SoporteBubble } from "./SoporteBubble";
 
 type State =
   | { s: "ready" }
@@ -168,6 +169,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
           ) : null}
         </section>
       )}
+      <SoporteBubble owner={signer.publicKey} />
     </main>
   );
 }
