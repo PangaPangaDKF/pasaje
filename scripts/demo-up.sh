@@ -6,7 +6,7 @@
 #   flock /tmp/hack-heavy.lock scripts/demo-up.sh            # start (keeps the chain + data of the last run)
 #   flock /tmp/hack-heavy.lock scripts/demo-up.sh --fresh    # new chain from zero (wipes psj-demo-ledger + psj-demo-data)
 #   flock /tmp/hack-heavy.lock scripts/demo-up.sh --tunnel   # + public https URL for a phone (cloudflared quick tunnel)
-#   ... --devnet   same stack against Solana DEVNET (program already deployed; test USDC mint; owner wallet = admin)
+#   scripts/demo-up.sh --devnet --tunnel   (NO outer flock: it locks only its build)  same stack against Solana DEVNET (program already deployed; test USDC mint; owner wallet = admin)
 #   ... --build                                              # force a new `next build`
 # The web proxies /psj/{api,notifier,soporte,faucet} to the local ports, so a phone needs ONE URL. Never commit a tunnel
 # URL. Only the SMS carrier and the Pago Móvil provider are simulated; every fare is a real transaction on the local chain.
@@ -63,7 +63,10 @@ WEB_ENV=(NEXT_PUBLIC_PASAJE_API=/psj/api NEXT_PUBLIC_PASAJE_NOTIFIER=/psj/notifi
 STAMP="$(cd "$ROOT" && { git rev-parse HEAD; git diff HEAD -- web | sha1sum; git ls-files --others --exclude-standard web | sha1sum; echo "${WEB_ENV[*]}"; } | sha1sum | cut -c1-16)"
 if [ "$BUILD" = 1 ] || [ ! -f "$ROOT/web/.next/BUILD_ID" ] || [ "$(cat "$ROOT/web/.next/pasaje-stamp" 2>/dev/null)" != "$STAMP" ]; then
   echo "[pasaje] building the web (next build, ~1-3 min)…"
-  (cd "$ROOT/web" && env "${WEB_ENV[@]}" NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next build > "$LOGS/web-build.log" 2>&1) \
+  # devnet runs NO validator here: start it WITHOUT an outer flock and lock only this build, so a long-running devnet
+  # demo never blocks gates.sh. Local mode stays wrapped in flock by the caller (the validator is heavy) -> no inner lock (L-075).
+  BUILD_LOCK=(); [ "$DEVNET" = 1 ] && BUILD_LOCK=(flock -w 600 /tmp/hack-heavy.lock)
+  (cd "$ROOT/web" && env "${WEB_ENV[@]}" NEXT_TELEMETRY_DISABLED=1 "${BUILD_LOCK[@]}" node_modules/.bin/next build > "$LOGS/web-build.log" 2>&1) \
     || { echo "next build failed (log: $LOGS/web-build.log)"; tail -30 "$LOGS/web-build.log"; exit 3; }
   echo "$STAMP" > "$ROOT/web/.next/pasaje-stamp"
 fi
