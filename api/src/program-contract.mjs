@@ -1,47 +1,72 @@
-// PASAJE program contract — the ONLY place that knows names, seeds, layouts and discriminators of the `pasaje`
-// Anchor program. Binding to the real IDL later is a one-file change: edit LAYOUTS / IX / EVENTS below.
+// PASAJE program contract — the ONLY place in the API/notifier that knows names, seeds, layouts and discriminators of
+// the `pasaje` Anchor program. BOUND to the real IDL (2026-11-27): everything below is read from
+// anchor/client/pasaje.json (the IDL the program lane built from programs/pasaje/src/lib.rs); nothing is assumed.
+//   - account / event layouts and instruction args  -> decoded/encoded generically from the IDL `types`
+//   - instruction account order, signer and writable -> the IDL `instructions[].accounts`
+//   - discriminators                                  -> the IDL (alignWithIdl re-derives them with sha256 and compares)
+// The API tests prove byte-identity against the program lane's own client (anchor/client/index.mjs `builders`).
 //
-// STATUS (2026-11-27): the program lane (pasaje-lane-programa) has NOT committed an IDL yet; only the program id
-// in its anchor/Anchor.toml (TRACED). Everything marked "ASSUMED" must be checked against anchor/target/idl/pasaje.json
-// once it exists (`alignWithIdl(idl)` reports mismatches of names/discriminators mechanically).
-//
-// Conventions (Anchor 0.32): ix discriminator = sha256("global:<name>")[0..8]; account = sha256("account:<Name>")[0..8];
-// event = sha256("event:<Name>")[0..8], logged as "Program data: <base64(disc + borsh)>".
+// Seeds (lib.rs): config ["config"], rate ["rate"], vault ["vault"], gas pool ["gas_pool"],
+// unit ["unit", sha256(normalized name)], pass ["farepass", 32-byte Solana key | 20-byte EVM address].
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as web3 from "@solana/web3.js";
 
-const { PublicKey, TransactionInstruction, SystemProgram, Secp256k1Program } = web3;
+const { PublicKey, TransactionInstruction, SystemProgram } = web3;
 export { web3 };
 
-export const PROGRAM_ID = new PublicKey(process.env.PASAJE_PROGRAM_ID || "27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn");
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const IDL_PATH = process.env.PASAJE_IDL || path.join(here, "..", "..", "anchor", "client", "pasaje.json");
+export const IDL = JSON.parse(readFileSync(IDL_PATH, "utf8"));
+
+export const PROGRAM_ID = new PublicKey(process.env.PASAJE_PROGRAM_ID || IDL.address);
 export const TOKEN_PROGRAM_ID = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 export const ATA_PROGRAM_ID = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 export const SYSVAR_INSTRUCTIONS_ID = new PublicKey("Sysvar1nstructions1111111111111111111111111");
-export const SECP256K1_PROGRAM_ID = Secp256k1Program.programId;
+export const SECP256K1_PROGRAM_ID = new PublicKey("KeccakSecp256k11111111111111111111111111111");
 
 export const KIND = Object.freeze({ SOLANA: 0, EVM: 1 });
-export const MAX_FARES_PER_PAYMENT = 10;
+/** lib.rs MAX_FARES_PER_TX / MAX_FARES_PER_PACK / MAX_NAME_LEN. */
+export const MAX_FARES_PER_PAYMENT = 5;
+export const MAX_FARES_PER_PACK = 1000;
 export const MAX_UNIT_NAME_BYTES = 32;
 export const EVM_MESSAGE_VERSION = "PASAJE v1";
+/** 8 + FarePass::INIT_SPACE 187 (1+32+5*8+32+4+8+4+1+4*16+1, lib.rs 0.2). Rent the first buy_pack pays from `payer`. */
+export const FAREPASS_SPACE = 195;
 
 const sha256 = (data) => createHash("sha256").update(data).digest();
 export const ixDisc = (name) => sha256(`global:${name}`).subarray(0, 8);
 export const accountDisc = (name) => sha256(`account:${name}`).subarray(0, 8);
 export const eventDisc = (name) => sha256(`event:${name}`).subarray(0, 8);
 
-// ---------- unit names ----------
-/** "Unidad 14 · Petare–Chacao" style names: strip accents, lowercase, every run of non [a-z0-9] -> one space, trim. */
-export function normalizeUnitName(name) {
-  const n = String(name ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ").trim();
-  if (!n) throw new ContractError("BAD_UNIT_NAME", "unit name is empty");
-  if (Buffer.byteLength(n) > MAX_UNIT_NAME_BYTES) throw new ContractError("BAD_UNIT_NAME", `unit name longer than ${MAX_UNIT_NAME_BYTES} bytes`);
-  return n;
+export class ContractError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
 }
-export const unitNameHash = (name) => sha256(normalizeUnitName(name));
+
+// ---------- unit names (same normalisation as lib.rs normalize_name) ----------
+/** lib.rs 0.2: strict charset [A-Za-z0-9 -] (anything else refused), trim, collapse spaces, ASCII lowercase. */
+export const UNIT_NAME_RE = /^[A-Za-z0-9 -]+$/;
+export function normalizeUnitName(name) {
+  const str = String(name ?? "");
+  if (!UNIT_NAME_RE.test(str)) throw new ContractError("BAD_UNIT_NAME", "unit name: only ASCII letters, digits, space and hyphen");
+  const raw = Buffer.from(str, "utf8");
+  if (raw.length > MAX_UNIT_NAME_BYTES) throw new ContractError("BAD_UNIT_NAME", `unit name longer than ${MAX_UNIT_NAME_BYTES} bytes`);
+  const out = [];
+  let space = false;
+  for (const b of raw) {
+    if (b === 0x20) { space = out.length > 0; continue; }
+    if (space) { out.push(0x20); space = false; }
+    out.push(b >= 0x41 && b <= 0x5a ? b + 32 : b);
+  }
+  if (!out.length) throw new ContractError("BAD_UNIT_NAME", "unit name is empty");
+  return Buffer.from(out).toString("utf8");
+}
+export const unitNameHash = (name) => sha256(Buffer.from(normalizeUnitName(name), "utf8"));
 
 // ---------- owners ----------
-/** owner32: Solana = the 32 pubkey bytes; EVM = 12 zero bytes + 20 address bytes (ABI-style left pad). ASSUMED. */
+/** owner [u8;32]: Solana = the 32 key bytes; EVM = 12 zero bytes + the 20 address bytes (lib.rs check_owner). */
 export function ownerToBytes32(owner, kind) {
   if (kind === KIND.SOLANA) {
     let pk;
@@ -60,186 +85,307 @@ export const kindOf = (owner) => (typeof owner === "string" && owner.startsWith(
 // ---------- PDAs ----------
 const pda = (...seeds) => PublicKey.findProgramAddressSync(seeds, PROGRAM_ID)[0];
 export const configPda = () => pda(Buffer.from("config"));
-export const rateFeedPda = () => pda(Buffer.from("rate_feed")); // ASSUMED seed
-export const vaultPda = () => pda(Buffer.from("vault")); // ASSUMED seed (token account owned by config)
+export const rateFeedPda = () => pda(Buffer.from("rate"));
+export const vaultPda = () => pda(Buffer.from("vault"));
+export const gasPoolPda = () => pda(Buffer.from("gas_pool"));
+export const BPF_LOADER_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+export const programDataPda = () => PublicKey.findProgramAddressSync([PROGRAM_ID.toBuffer()], BPF_LOADER_UPGRADEABLE)[0];
+/** Idempotency receipt of a rail deposit (credit_pack): ["rail_ref", operator, rail_ref(32)]. */
+export const railReceiptPda = (operator, railRef) => pda(Buffer.from("rail_ref"), new PublicKey(operator).toBuffer(), Buffer.concat([Buffer.from(railRef ?? []), Buffer.alloc(32)]).subarray(0, 32));
 export const unitPda = (name) => pda(Buffer.from("unit"), unitNameHash(name));
-export const farePassPda = (owner, kind) => pda(Buffer.from("farepass"), ownerToBytes32(owner, kind));
+/** ["farepass", seed]: seed = 32 bytes (Solana) or the 20-byte address (EVM): lib.rs owner_seed. */
+export function farePassPda(owner, kind) {
+  const b = ownerToBytes32(owner, kind);
+  return pda(Buffer.from("farepass"), kind === KIND.EVM ? b.subarray(12) : b);
+}
 export const ataOf = (owner, mint) =>
   PublicKey.findProgramAddressSync([new PublicKey(owner).toBuffer(), TOKEN_PROGRAM_ID.toBuffer(), new PublicKey(mint).toBuffer()], ATA_PROGRAM_ID)[0];
 
-// ---------- borsh (tiny) ----------
-const u8 = (n) => Buffer.from([n]);
-const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
-const i64 = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
-const fixed = (buf, len) => { const b = Buffer.from(buf); if (b.length !== len) throw new ContractError("BAD_ARG", `expected ${len} bytes`); return b; };
+// ---------- borsh codec driven by the IDL types ----------
+const TYPES = new Map((IDL.types ?? []).map((t) => [t.name, t]));
+const INTS = { u8: 1, u16: 2, u32: 4, u64: 8, i64: 8 };
 
 class Reader {
   constructor(buf) { this.b = Buffer.from(buf); this.o = 0; }
   need(n) { if (this.o + n > this.b.length) throw new ContractError("SHORT_DATA", "account/event data too short"); }
-  u8() { this.need(1); return this.b[this.o++]; }
-  bool() { return this.u8() !== 0; }
-  u16() { this.need(2); const v = this.b.readUInt16LE(this.o); this.o += 2; return v; }
-  u64() { this.need(8); const v = this.b.readBigUInt64LE(this.o); this.o += 8; return v; }
-  i64() { this.need(8); const v = this.b.readBigInt64LE(this.o); this.o += 8; return v; }
-  bytes(n) { this.need(n); const v = this.b.subarray(this.o, this.o + n); this.o += n; return Buffer.from(v); }
-  pubkey() { return new PublicKey(this.bytes(32)).toBase58(); }
-  string() { const n = this.b.readUInt32LE((this.need(4), this.o)); this.o += 4; return this.bytes(n).toString("utf8"); }
+  take(n) { this.need(n); const v = this.b.subarray(this.o, this.o + n); this.o += n; return Buffer.from(v); }
 }
-
-// ---------- accounts (ASSUMED layouts; field order = borsh order) ----------
-export const LAYOUTS = Object.freeze({
-  Unit: [["driver", "pubkey"], ["name_hash", 32], ["active", "bool"], ["rides_total", "u64"], ["bump", "u8"], ["name", "string"], ["route", "string"]],
-  FarePass: [["kind", "u8"], ["owner", 32], ["fares", "u64"], ["price_per_fare", "u64"], ["rides_total", "u64"], ["nonce", "u64"], ["bump", "u8"]],
-  Config: [["admin", "pubkey"], ["operator", "pubkey"], ["mint", "pubkey"], ["fee_bps", "u16"], ["fare_bs_cents", "u64"], ["paused", "bool"], ["bump", "u8"]],
-  RateFeed: [["bs_per_usd_e4", "u64"], ["updated_at", "i64"], ["max_age_s", "i64"]],
-});
-
-function readFields(r, fields) {
+function readType(r, t) {
+  if (typeof t === "string") {
+    switch (t) {
+      case "u8": return r.take(1)[0];
+      case "bool": return r.take(1)[0] !== 0;
+      case "u16": return r.take(2).readUInt16LE(0);
+      case "u32": return r.take(4).readUInt32LE(0);
+      case "u64": return r.take(8).readBigUInt64LE(0);
+      case "i64": return r.take(8).readBigInt64LE(0);
+      case "pubkey": return new PublicKey(r.take(32)).toBase58();
+      case "string": { const n = r.take(4).readUInt32LE(0); return r.take(n).toString("utf8"); }
+      default: throw new ContractError("IDL_TYPE", `unsupported IDL type ${t}`);
+    }
+  }
+  if (t.array) {
+    const [inner, n] = t.array;
+    if (inner === "u8") return r.take(n);
+    return Array.from({ length: n }, () => readType(r, inner));
+  }
+  if (t.vec) { const n = r.take(4).readUInt32LE(0); return Array.from({ length: n }, () => readType(r, t.vec)); }
+  if (t.option) return r.take(1)[0] ? readType(r, t.option) : null;
+  if (t.defined) return readStruct(r, t.defined.name ?? t.defined);
+  throw new ContractError("IDL_TYPE", `unsupported IDL type ${JSON.stringify(t)}`);
+}
+function readStruct(r, name) {
+  const def = TYPES.get(name);
+  if (!def || def.type.kind !== "struct") throw new ContractError("IDL_TYPE", `no struct ${name} in the IDL`);
   const out = {};
-  for (const [k, t] of fields) out[k] = typeof t === "number" ? r.bytes(t) : r[t]();
+  for (const f of def.type.fields) out[f.name] = readType(r, f.type);
   return out;
 }
-export function decodeAccount(name, data) {
-  const buf = Buffer.from(data);
-  if (!buf.subarray(0, 8).equals(accountDisc(name))) throw new ContractError("WRONG_ACCOUNT", `not a ${name} account`);
-  return readFields(new Reader(buf.subarray(8)), LAYOUTS[name]);
-}
-/** Test helper (and doc of the layout): encode an account exactly as decodeAccount reads it. */
-export function encodeAccount(name, v) {
-  const parts = [accountDisc(name)];
-  for (const [k, t] of LAYOUTS[name]) parts.push(encodeField(t, v[k]));
-  return Buffer.concat(parts);
-}
-function encodeField(t, x) {
-  if (typeof t === "number") return fixed(x, t);
-  switch (t) {
-    case "pubkey": return new PublicKey(x).toBuffer();
-    case "u8": return u8(x);
-    case "bool": return u8(x ? 1 : 0);
-    case "u16": { const b = Buffer.alloc(2); b.writeUInt16LE(x); return b; }
-    case "u64": return u64(x);
-    case "i64": return i64(x);
-    case "string": { const s = Buffer.from(String(x), "utf8"); const l = Buffer.alloc(4); l.writeUInt32LE(s.length); return Buffer.concat([l, s]); }
-    default: throw new Error(`unknown type ${t}`);
+function writeType(t, x, label) {
+  const bad = (why) => { throw new ContractError("BAD_ARG", `${label}: ${why}`); };
+  if (typeof t === "string") {
+    if (t in INTS) {
+      let v;
+      try { v = BigInt(x?.toString?.() ?? x); } catch { bad("not an integer"); }
+      const b = Buffer.alloc(INTS[t]);
+      const max = t === "i64" ? (1n << 63n) - 1n : (1n << BigInt(8 * INTS[t])) - 1n;
+      const min = t === "i64" ? -(1n << 63n) : 0n;
+      if (v < min || v > max) bad(`${v} out of range for ${t}`);
+      if (t === "u8") b[0] = Number(v); else if (t === "u16") b.writeUInt16LE(Number(v)); else if (t === "u32") b.writeUInt32LE(Number(v));
+      else if (t === "u64") b.writeBigUInt64LE(v); else b.writeBigInt64LE(v);
+      return b;
+    }
+    if (t === "bool") return Buffer.from([x ? 1 : 0]);
+    if (t === "pubkey") { try { return new PublicKey(x).toBuffer(); } catch { bad("not a public key"); } }
+    if (t === "string") { const s = Buffer.from(String(x), "utf8"); const l = Buffer.alloc(4); l.writeUInt32LE(s.length); return Buffer.concat([l, s]); }
+    bad(`unsupported type ${t}`);
   }
+  if (t.array) {
+    const [inner, n] = t.array;
+    if (inner === "u8") {
+      const b = typeof x === "string" ? Buffer.from(x, "hex") : Buffer.from(x ?? []);
+      if (b.length !== n) bad(`expected ${n} bytes, got ${b.length}`);
+      return b;
+    }
+    if (!Array.isArray(x) || x.length !== n) bad(`expected array of ${n}`);
+    return Buffer.concat(x.map((v, i) => writeType(inner, v, `${label}[${i}]`)));
+  }
+  if (t.vec) {
+    if (!Array.isArray(x)) bad("expected an array");
+    const l = Buffer.alloc(4); l.writeUInt32LE(x.length);
+    return Buffer.concat([l, ...x.map((v, i) => writeType(t.vec, v, `${label}[${i}]`))]);
+  }
+  if (t.defined) {
+    const def = TYPES.get(t.defined.name ?? t.defined);
+    if (!def) bad(`no type ${t.defined.name ?? t.defined} in the IDL`);
+    return Buffer.concat(def.type.fields.map((f) => writeType(f.type, x?.[f.name], `${label}.${f.name}`)));
+  }
+  bad(`unsupported type ${JSON.stringify(t)}`);
+}
+
+// ---------- accounts ----------
+export const ACCOUNT_NAMES = Object.freeze((IDL.accounts ?? []).map((a) => a.name));
+const ACCOUNT_DISC = new Map((IDL.accounts ?? []).map((a) => [a.name, Buffer.from(a.discriminator)]));
+
+/** Decode an Anchor account by its IDL name ("Config", "FarePass", "Unit", "RateFeed", "GasPool"). Field names = IDL (snake_case). */
+export function decodeAccount(name, data) {
+  const disc = ACCOUNT_DISC.get(name);
+  if (!disc) throw new ContractError("WRONG_ACCOUNT", `unknown account ${name}`);
+  const buf = Buffer.from(data ?? []);
+  if (buf.length < 8 || !buf.subarray(0, 8).equals(disc)) throw new ContractError("WRONG_ACCOUNT", `not a ${name} account`);
+  return readStruct(new Reader(buf.subarray(8)), name);
+}
+/** Encode an account exactly as the program stores it (tests / offline fixtures). Every IDL field is required. */
+export function encodeAccount(name, v) {
+  const disc = ACCOUNT_DISC.get(name);
+  if (!disc) throw new ContractError("WRONG_ACCOUNT", `unknown account ${name}`);
+  return Buffer.concat([disc, writeType({ defined: { name } }, v, name)]);
 }
 
 // ---------- events ----------
-export const EVENTS = Object.freeze({
-  PackBought: [["pass", "pubkey"], ["fares", "u64"], ["price_per_fare", "u64"]],
-  PackCredited: [["pass", "pubkey"], ["fares", "u64"], ["rail_ref", 32]],
-  FarePaid: [["unit", "pubkey"], ["driver", "pubkey"], ["pass", "pubkey"], ["fares", "u64"], ["amount", "u64"], ["ref", 16]],
-});
-const EVENT_BY_DISC = new Map(Object.keys(EVENTS).map((n) => [eventDisc(n).toString("hex"), n]));
-/** Decode one "Program data:" payload; null when it is not a Pasaje event. */
+const EVENT_BY_DISC = new Map((IDL.events ?? []).map((e) => [Buffer.from(e.discriminator).toString("hex"), e.name]));
+const EVENT_DISC = new Map((IDL.events ?? []).map((e) => [e.name, Buffer.from(e.discriminator)]));
+export const EVENT_NAMES = Object.freeze([...EVENT_DISC.keys()]);
+
+const jsonable = (v) => {
+  if (Buffer.isBuffer(v)) return v.toString("hex");
+  if (typeof v === "bigint") return v.toString();
+  if (Array.isArray(v)) return v.map(jsonable);
+  return v;
+};
+/** Decode one "Program data:" payload; null when it is not a Pasaje event. u64 -> decimal string, [u8;N] -> hex. */
 export function decodeEvent(base64) {
   let buf;
-  try { buf = Buffer.from(base64, "base64"); } catch { return null; }
+  try { buf = Buffer.from(String(base64), "base64"); } catch { return null; }
   if (buf.length < 8) return null;
   const name = EVENT_BY_DISC.get(buf.subarray(0, 8).toString("hex"));
   if (!name) return null;
-  const data = readFields(new Reader(buf.subarray(8)), EVENTS[name]);
-  for (const [k, v] of Object.entries(data)) if (Buffer.isBuffer(v)) data[k] = v.toString("hex");
-  for (const [k, v] of Object.entries(data)) if (typeof v === "bigint") data[k] = v.toString();
+  let raw;
+  try { raw = readStruct(new Reader(buf.subarray(8)), name); } catch { return null; }
+  const data = {};
+  for (const [k, v] of Object.entries(raw)) data[k] = jsonable(v);
   return { name, data };
 }
+/** Test helper: encode an event as the program logs it (base64 of disc + borsh). */
 export function encodeEvent(name, v) {
-  const parts = [eventDisc(name)];
-  for (const [k, t] of EVENTS[name]) parts.push(encodeField(t, typeof t === "number" && typeof v[k] === "string" ? Buffer.from(v[k], "hex") : v[k]));
-  return Buffer.concat(parts).toString("base64");
+  const disc = EVENT_DISC.get(name);
+  if (!disc) throw new ContractError("WRONG_EVENT", `unknown event ${name}`);
+  return Buffer.concat([disc, writeType({ defined: { name } }, v, name)]).toString("base64");
 }
 
-// ---------- instructions (ASSUMED account order; args after the 8-byte discriminator) ----------
-const meta = (pubkey, isSigner, isWritable) => ({ pubkey: new PublicKey(pubkey), isSigner, isWritable });
-const ix = (name, keys, data) => new TransactionInstruction({ programId: PROGRAM_ID, keys, data: Buffer.concat([ixDisc(name), ...data]) });
+// ---------- instructions (IDL account order, signer/writable flags and arg layout) ----------
+const IX = new Map((IDL.instructions ?? []).map((x) => [x.name, x]));
+export const IX_NAMES = Object.freeze(["buy_pack", "credit_pack", "pay_fare", "pay_fare_evm", "sms_pay_fare", "set_sms_delegate", "set_sms_delegate_evm", "revoke_sms_delegate"]);
 
-export const IX_NAMES = Object.freeze(["buy_pack", "credit_pack", "pay_fare", "pay_fare_evm", "sms_pay_fare"]);
-
-/** buy_pack(fares u64): buyer pays USDC into the vault at the on-chain BCV price; creates the pass if needed (payer = fee payer). */
-export function buyPackIx({ buyer, payer, mint, fares }) {
-  const pass = farePassPda(buyer, KIND.SOLANA);
-  return ix("buy_pack", [
-    meta(buyer, true, true), meta(payer, true, true), meta(configPda(), false, false), meta(rateFeedPda(), false, false),
-    meta(pass, false, true), meta(ataOf(buyer, mint), false, true), meta(vaultPda(), false, true), meta(mint, false, false),
-    meta(TOKEN_PROGRAM_ID, false, false), meta(SystemProgram.programId, false, false),
-  ], [u64(fares)]);
+/**
+ * Generic builder: `args` keyed by IDL arg names, `accounts` keyed by IDL account names (snake_case).
+ * A missing or unknown account is an error (no silent defaults).
+ */
+export function buildIx(name, args, accounts) {
+  const def = IX.get(name);
+  if (!def) throw new ContractError("UNKNOWN_IX", `instruction ${name} is not in the IDL`);
+  const extra = Object.keys(accounts).filter((k) => !def.accounts.some((a) => a.name === k));
+  if (extra.length) throw new ContractError("BAD_ACCOUNTS", `${name}: unknown accounts ${extra.join(", ")}`);
+  const keys = def.accounts.map((a) => {
+    const v = a.address ?? accounts[a.name];
+    if (v === undefined || v === null) throw new ContractError("BAD_ACCOUNTS", `${name}: missing account ${a.name}`);
+    return { pubkey: new PublicKey(v), isSigner: !!a.signer, isWritable: !!a.writable };
+  });
+  const data = Buffer.concat([Buffer.from(def.discriminator), ...def.args.map((a) => writeType(a.type, args[a.name], `${name}.${a.name}`))]);
+  return new TransactionInstruction({ programId: PROGRAM_ID, keys, data });
 }
 
-/** credit_pack(owner32 [32], kind u8, fares u64, rail_ref [32]): operator moves backing USDC into the vault in the same ix (R4). */
-export function creditPackIx({ operator, mint, owner, kind, fares, railRef }) {
-  const pass = farePassPda(owner, kind);
-  return ix("credit_pack", [
-    meta(operator, true, true), meta(configPda(), false, false), meta(rateFeedPda(), false, false), meta(pass, false, true),
-    meta(ataOf(operator, mint), false, true), meta(vaultPda(), false, true), meta(mint, false, false),
-    meta(TOKEN_PROGRAM_ID, false, false), meta(SystemProgram.programId, false, false),
-  ], [ownerToBytes32(owner, kind), u8(kind), u64(fares), fixed(railRef, 32)]);
-}
+const ref = (r, n) => Buffer.concat([Buffer.from(r ?? []), Buffer.alloc(n)]).subarray(0, n);
+const payAccounts = ({ unitName, driverToken, treasury }) => ({
+  config: configPda(), unit: unitPda(unitName), driver_token: driverToken, treasury, vault: vaultPda(), token_program: TOKEN_PROGRAM_ID,
+});
 
-/** pay_fare(fares u64, ref [16]): Solana-owned pass, owner signs; relayer is the fee payer only. */
-export function payFareIx({ owner, unitName, driver, mint, fares, ref }) {
-  return ix("pay_fare", [
-    meta(owner, true, false), meta(farePassPda(owner, KIND.SOLANA), false, true), meta(unitPda(unitName), false, true),
-    meta(configPda(), false, false), meta(vaultPda(), false, true), meta(ataOf(driver, mint), false, true), meta(TOKEN_PROGRAM_ID, false, false),
-  ], [u64(fares), fixed(ref, 16)]);
+/** buy_pack(kind, owner, fares): `payer` signs, pays the USDC from `payerToken` (and the pass rent the first time). */
+export function buyPackIx({ payer, payerToken, kind, owner, fares }) {
+  return buildIx("buy_pack", { kind, owner: ownerToBytes32(owner, kind), fares }, {
+    payer, config: configPda(), rate_feed: rateFeedPda(), pass: farePassPda(owner, kind), payer_token: payerToken,
+    vault: vaultPda(), token_program: TOKEN_PROGRAM_ID, system_program: SystemProgram.programId,
+  });
 }
-
-/** pay_fare_evm(fares u64, nonce u64, expiry i64): authorised by the Secp256k1 precompile ix right before it (instructions sysvar). */
-export function payFareEvmIx({ evmOwner, unitName, driver, mint, fares, nonce, expiry }) {
-  return ix("pay_fare_evm", [
-    meta(farePassPda(evmOwner, KIND.EVM), false, true), meta(unitPda(unitName), false, true), meta(configPda(), false, false),
-    meta(vaultPda(), false, true), meta(ataOf(driver, mint), false, true), meta(SYSVAR_INSTRUCTIONS_ID, false, false),
-    meta(TOKEN_PROGRAM_ID, false, false),
-  ], [u64(fares), u64(nonce), i64(expiry)]);
+/** credit_pack(kind, owner, fares, rail_ref): allowlisted operator moves backing USDC from ITS token account (R4). */
+export function creditPackIx({ operator, operatorToken, mint, kind, owner, fares, railRef }) {
+  return buildIx("credit_pack", { kind, owner: ownerToBytes32(owner, kind), fares, rail_ref: ref(railRef, 32) }, {
+    operator, config: configPda(), rate_feed: rateFeedPda(), pass: farePassPda(owner, kind), operator_token: operatorToken ?? ataOf(operator, mint),
+    vault: vaultPda(), token_program: TOKEN_PROGRAM_ID, system_program: SystemProgram.programId, receipt: railReceiptPda(operator, ref(railRef, 32)),
+  });
 }
-
-/** sms_pay_fare(owner32 [32], kind u8, fares u64, sms_ref [32]): backend delegate within the rider's daily cap (SMS lane). */
-export function smsPayFareIx({ delegate, owner, kind, unitName, driver, mint, fares, smsRef }) {
-  return ix("sms_pay_fare", [
-    meta(delegate, true, false), meta(farePassPda(owner, kind), false, true), meta(unitPda(unitName), false, true),
-    meta(configPda(), false, false), meta(vaultPda(), false, true), meta(ataOf(driver, mint), false, true), meta(TOKEN_PROGRAM_ID, false, false),
-  ], [ownerToBytes32(owner, kind), u8(kind), u64(fares), fixed(smsRef, 32)]);
+/** pay_fare(fares, fare_ref): Solana-owned pass, the owner signs; the relayer is only the fee payer. */
+export function payFareIx({ owner, unitName, driverToken, treasury, fares, ref: fareRef }) {
+  return buildIx("pay_fare", { fares, fare_ref: ref(fareRef, 16) }, {
+    owner, pass: farePassPda(owner, KIND.SOLANA), ...payAccounts({ unitName, driverToken, treasury }),
+  });
+}
+/** pay_fare_evm(fares, nonce, expiry): `submitter` = the relayer (the only signer); needs the secp256k1 ix RIGHT BEFORE it. */
+export function payFareEvmIx({ submitter, evmOwner, unitName, driverToken, treasury, fares, nonce, expiry }) {
+  return buildIx("pay_fare_evm", { fares, nonce, expiry }, {
+    submitter, pass: farePassPda(evmOwner, KIND.EVM), instructions: SYSVAR_INSTRUCTIONS_ID, ...payAccounts({ unitName, driverToken, treasury }),
+  });
+}
+/** sms_pay_fare(fares, fare_ref): the pass's SMS delegate signs, within the owner's daily cap. */
+export function smsPayFareIx({ delegate, pass, unitName, driverToken, treasury, fares, ref: fareRef }) {
+  return buildIx("sms_pay_fare", { fares, fare_ref: ref(fareRef, 16) }, { delegate, pass, ...payAccounts({ unitName, driverToken, treasury }) });
+}
+export function setSmsDelegateIx({ owner, delegate, maxFaresPerDay }) {
+  return buildIx("set_sms_delegate", { delegate, max_fares_per_day: maxFaresPerDay }, { owner, pass: farePassPda(owner, KIND.SOLANA) });
+}
+/** set_sms_delegate_evm: relayer submits; secp256k1 ix RIGHT BEFORE (message = evmSmsMessage). */
+export function setSmsDelegateEvmIx({ submitter, evmOwner, delegate, maxFaresPerDay, nonce, expiry }) {
+  return buildIx("set_sms_delegate_evm", { delegate, max_fares_per_day: maxFaresPerDay, nonce, expiry }, {
+    submitter, pass: farePassPda(evmOwner, KIND.EVM), instructions: SYSVAR_INSTRUCTIONS_ID, config: configPda(),
+  });
+}
+export function revokeSmsDelegateIx({ signer, pass }) {
+  return buildIx("revoke_sms_delegate", {}, { signer, pass });
 }
 
 // ---------- Coco / EVM message ("Coco signs, Solana verifies") ----------
-/** The exact text the Coco wallet personal_signs. Base58 for program/pass/unit; decimal n, nonce, expiry (unix s). */
-export function evmFareMessage({ pass, unit, fares, nonce, expiry }) {
-  return [EVM_MESSAGE_VERSION, PROGRAM_ID.toBase58(), new PublicKey(pass).toBase58(), new PublicKey(unit).toBase58(),
+const CLUSTER_RE = /^[a-z0-9-]{1,16}$/;
+function clusterTag(cluster) {
+  if (typeof cluster !== "string" || !CLUSTER_RE.test(cluster)) throw new ContractError("BAD_CLUSTER", "cluster tag required (Config.cluster, e.g. 'devnet')");
+  return cluster;
+}
+/** lib.rs 0.2 pay_fare_evm: "PASAJE v1|<cluster>|<program>|<pass>|<unit>|<fares>|<nonce>|<expiry>" (cluster = Config.cluster). */
+export function evmFareMessage({ cluster, pass, unit, fares, nonce, expiry }) {
+  return [EVM_MESSAGE_VERSION, clusterTag(cluster), PROGRAM_ID.toBase58(), new PublicKey(pass).toBase58(), new PublicKey(unit).toBase58(),
     String(fares), String(nonce), String(expiry)].join("|");
 }
-/** EIP-191 personal_sign bytes: "\x19Ethereum Signed Message:\n" + byteLength + message. The precompile keccaks these bytes. */
+/** lib.rs 0.2 set_sms_delegate_evm: "PASAJE v1|<cluster>|<program>|<pass>|SMS|<delegate>|<max>|<nonce>|<expiry>". */
+export function evmSmsMessage({ cluster, pass, delegate, maxFaresPerDay, nonce, expiry }) {
+  return [EVM_MESSAGE_VERSION, clusterTag(cluster), PROGRAM_ID.toBase58(), new PublicKey(pass).toBase58(), "SMS",
+    new PublicKey(delegate).toBase58(), String(maxFaresPerDay), String(nonce), String(expiry)].join("|");
+}
+/** EIP-191 personal_sign bytes: "\x19Ethereum Signed Message:\n" + byteLength + message. */
 export function personalSignBytes(message) {
   const m = Buffer.from(message, "utf8");
   return Buffer.concat([Buffer.from(`\x19Ethereum Signed Message:\n${m.length}`, "utf8"), m]);
 }
-/** Secp256k1 precompile ix for a 65-byte r||s||v personal_sign signature. */
-export function secp256k1VerifyIx({ evmOwner, message, signature65 }) {
+/**
+ * Secp256k1 precompile ix, one signature, everything inline, laid out exactly like anchor/client secp256k1Ix:
+ * count=1 | sig_off u16=32, sig_ix | eth_off u16=12, eth_ix | msg_off u16=97, msg_len u16, msg_ix | eth(20) @12 | sig(64)+rec @32 | msg @97.
+ * `ixIndex` = the index of THIS instruction in the transaction (the program requires it right before pay_fare_evm).
+ */
+export function secp256k1VerifyIx({ evmOwner, message, signature65, ixIndex = 0 }) {
   const sig = Buffer.from(signature65);
   if (sig.length !== 65) throw new ContractError("BAD_SIGNATURE", "signature must be 65 bytes");
   let v = sig[64];
   if (v >= 27) v -= 27;
   if (v !== 0 && v !== 1) throw new ContractError("BAD_SIGNATURE", "bad recovery id");
-  return Secp256k1Program.createInstructionWithEthAddress({
-    ethAddress: evmOwner.slice(2), message: personalSignBytes(message), signature: sig.subarray(0, 64), recoveryId: v,
-  });
+  const eth = ownerToBytes32(evmOwner, KIND.EVM).subarray(12);
+  const msg = personalSignBytes(message);
+  const ETH_OFF = 12, SIG_OFF = 32, MSG_OFF = 97;
+  const d = Buffer.alloc(MSG_OFF + msg.length);
+  d[0] = 1;
+  d.writeUInt16LE(SIG_OFF, 1); d[3] = ixIndex;
+  d.writeUInt16LE(ETH_OFF, 4); d[6] = ixIndex;
+  d.writeUInt16LE(MSG_OFF, 7); d.writeUInt16LE(msg.length, 9); d[11] = ixIndex;
+  eth.copy(d, ETH_OFF);
+  sig.copy(d, SIG_OFF, 0, 64); d[SIG_OFF + 64] = v;
+  msg.copy(d, MSG_OFF);
+  return new TransactionInstruction({ programId: SECP256K1_PROGRAM_ID, keys: [], data: d });
 }
 
 // ---------- IDL alignment ----------
-/** Mechanical check against a real Anchor IDL: which of our names/discriminators differ. [] = aligned. */
-export function alignWithIdl(idl) {
+/**
+ * Mechanical check of THIS module against an IDL (default: the one it loaded): program id, every instruction the API
+ * builds exists with a discriminator == sha256("global:<name>") and exactly the account names the builders pass,
+ * and the accounts/events it decodes exist with matching discriminators. [] = aligned.
+ */
+export function alignWithIdl(idl = IDL) {
   const issues = [];
   const byName = (arr) => new Map((arr ?? []).map((x) => [x.name, x]));
   const ixs = byName(idl?.instructions), evs = byName(idl?.events), accs = byName(idl?.accounts);
-  if (idl?.address && idl.address !== PROGRAM_ID.toBase58()) issues.push(`program id ${idl.address} != ${PROGRAM_ID.toBase58()}`);
+  if (idl?.address !== PROGRAM_ID.toBase58()) issues.push(`program id ${idl?.address} != ${PROGRAM_ID.toBase58()}`);
+  const BUILT = {
+    buy_pack: ["payer", "config", "rate_feed", "pass", "payer_token", "vault", "token_program", "system_program"],
+    credit_pack: ["operator", "config", "rate_feed", "pass", "operator_token", "vault", "token_program", "system_program", "receipt"],
+    pay_fare: ["owner", "config", "pass", "unit", "driver_token", "treasury", "vault", "token_program"],
+    pay_fare_evm: ["submitter", "config", "pass", "unit", "driver_token", "treasury", "vault", "instructions", "token_program"],
+    sms_pay_fare: ["delegate", "config", "pass", "unit", "driver_token", "treasury", "vault", "token_program"],
+    set_sms_delegate: ["owner", "pass"],
+    set_sms_delegate_evm: ["submitter", "pass", "instructions", "config"],
+    revoke_sms_delegate: ["signer", "pass"],
+  };
   for (const n of IX_NAMES) {
     const x = ixs.get(n);
-    if (!x) issues.push(`instruction ${n} missing`);
-    else if (x.discriminator && !Buffer.from(x.discriminator).equals(ixDisc(n))) issues.push(`instruction ${n} discriminator differs`);
+    if (!x) { issues.push(`instruction ${n} missing`); continue; }
+    if (!x.discriminator || !Buffer.from(x.discriminator).equals(ixDisc(n))) issues.push(`instruction ${n} discriminator differs`);
+    const names = (x.accounts ?? []).map((a) => a.name).join(",");
+    if (names !== BUILT[n].join(",")) issues.push(`instruction ${n} accounts ${names} != ${BUILT[n].join(",")}`);
   }
-  for (const n of Object.keys(EVENTS)) if (!evs.has(n)) issues.push(`event ${n} missing`);
-  for (const n of Object.keys(LAYOUTS)) if (!accs.has(n)) issues.push(`account ${n} missing`);
+  for (const n of ["FarePaid", "PackBought", "PackCredited"]) {
+    const e = evs.get(n);
+    if (!e) issues.push(`event ${n} missing`);
+    else if (!Buffer.from(e.discriminator).equals(eventDisc(n))) issues.push(`event ${n} discriminator differs`);
+  }
+  for (const n of ["Config", "FarePass", "Unit", "RateFeed", "GasPool"]) {
+    const a = accs.get(n);
+    if (!a) issues.push(`account ${n} missing`);
+    else if (!Buffer.from(a.discriminator).equals(accountDisc(n))) issues.push(`account ${n} discriminator differs`);
+  }
   return issues;
-}
-
-export class ContractError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
 }

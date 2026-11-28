@@ -7,8 +7,10 @@ import { createGateway } from './gateway.mjs';
 import { createFakeExecutor, createSolanaExecutor } from './executor.mjs';
 import { createOutbox, createNotifier, twilioConfig } from './outbox.mjs';
 import { makeLogger } from './redact.mjs';
+import { createApiClient } from './api-client.mjs';
+import { createBillingLedger } from './billing.mjs';
 
-export function buildApp({ dataDir = DATA_DIR, configDir = CONFIG_DIR, executorKind = process.env.PASAJE_SMS_EXECUTOR || 'fake', log = makeLogger(), clock } = {}) {
+export function buildApp({ dataDir = DATA_DIR, configDir = CONFIG_DIR, executorKind = process.env.PASAJE_SMS_EXECUTOR || 'fake', log = makeLogger(), clock, api = createApiClient() } = {}) {
   const masterKey = loadOrCreateSecret('master.key', { envVar: 'PASAJE_SMS_MASTER_KEY', dir: configDir });
   const store = createStore({ file: join(dataDir, 'store.json'), masterKey });
   const executor = executorKind === 'solana' ? createSolanaExecutor() : createFakeExecutor({ clock });
@@ -21,6 +23,7 @@ export function buildApp({ dataDir = DATA_DIR, configDir = CONFIG_DIR, executorK
   }
   const outbox = createOutbox({ log, twilio: twilioConfig(process.env, configDir) });
   const notifier = createNotifier({ log, clock });
-  const gateway = createGateway({ store, executor, outbox, notifier, log, clock });
-  return { store, executor, outbox, notifier, gateway, log, webhookSecret: () => loadOrCreateSecret('webhook.secret', { envVar: 'SMS_WEBHOOK_SECRET', dir: configDir }), enrollToken: () => loadOrCreateSecret('enroll.token', { envVar: 'PASAJE_SMS_ENROLL_TOKEN', dir: configDir }) };
+  const gateway = createGateway({ store, executor, outbox, notifier, api, log, clock });
+  const billing = createBillingLedger({ file: join(dataDir, 'provider-commissions.jsonl'), log });
+  return { store, executor, outbox, notifier, gateway, billing, api, log, billingSecret: () => loadOrCreateSecret('aggregator-billing.secret', { envVar: 'AGG_BILLING_SECRET', dir: configDir }), webhookSecret: () => loadOrCreateSecret('webhook.secret', { envVar: 'SMS_WEBHOOK_SECRET', dir: configDir }), enrollToken: () => loadOrCreateSecret('enroll.token', { envVar: 'PASAJE_SMS_ENROLL_TOKEN', dir: configDir }) };
 }

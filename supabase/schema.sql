@@ -78,3 +78,21 @@ drop policy if exists "units public read" on public.units;
 create policy "units public read" on public.units for select to anon, authenticated using (true);
 -- riders, payments, coros, rail_credits: no policies at all = no anon access; the service role reads/writes them.
 -- (A driver dashboard reads its unit's payments through the notifier/API, not straight from the browser.)
+
+-- Messaging provider charges (premium short code, MO billing). The provider bills the rider's prepaid saldo; Pasaje
+-- records each SIGNED billing callback and the commission it owes the provider, paid from Pasaje's bolivar float.
+-- Written by sms-gateway/src/billing.mjs (service role, insert only). Amounts in bolivar cents.
+create table if not exists public.provider_commissions (
+  message_id text primary key,
+  command text not null,
+  status text not null check (status in ('billed', 'failed')),
+  phone_ref text not null,               -- sha256(phone)[0..16], never the raw number
+  tariff_cents bigint not null check (tariff_cents >= 0),
+  provider_commission_cents bigint not null check (provider_commission_cents >= 0),
+  paid_from text not null default 'pasaje_bs_float',
+  float_after_cents bigint,
+  billed_at text,
+  recorded_at timestamptz not null default now()
+);
+alter table public.provider_commissions enable row level security;
+-- no policies: only the service role (server) reads/writes; anon/authenticated get nothing.

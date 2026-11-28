@@ -2,11 +2,17 @@
 //   POST /enroll        Authorization: Bearer <enroll token>   {phone_e164, pass, pin, units?, otp_type?, max_fares_per_day?}
 //   POST /units         Authorization: Bearer <enroll token>   {id, label, number?, aliases?, address?, accounts?, driver?}
 //   POST /sms/inbound   X-Pasaje-Signature: t=..,s=..          {id?, from, to, text, timestamp}   (carrier/aggregator webhook)
+//   POST /enroll-offline Authorization: Bearer <enroll token>  {phone_e164, owner}   (PSJ / SALDO for this number)
+//   POST /sms/billing   X-Pasaje-Signature (provider's billing secret)  {message_id, command, status, tariff_cents, provider_commission_cents}
+//   POST /aggregator/mo {from, text}   MOCK aggregator (only when AGG_MOCK=1): tariff -> signed MO -> signed billing callback
+//   GET  /billing       commissions recorded + Pasaje bolivar float left (Bearer enroll token)
 //   GET  /health
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { buildApp } from './src/app.mjs';
 import { verifySignature, SIG_HEADER } from './src/webhook.mjs';
+import { verifyBilling } from './src/billing.mjs';
+import { createAggregator } from './src/aggregator.mjs';
 
 const MAX_BODY = 8 * 1024;
 
@@ -25,11 +31,20 @@ function bearerOk(req, token) {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-export function createServer(app = buildApp(), { clock = () => Math.floor(Date.now() / 1000) } = {}) {
-  const { gateway, executor, outbox, notifier, log } = app;
-  return http.createServer(async (req, res) => {
+export function createServer(app = buildApp(), { clock = () => Math.floor(Date.now() / 1000), aggMock = process.env.AGG_MOCK === '1', selfUrl = null } = {}) {
+  const { gateway, executor, outbox, notifier, log, billing } = app;
+  let aggregator = null;
+  const agg = (srv) => (aggregator ??= createAggregator({
+    inboundUrl: `${selfUrl ?? `http://127.0.0.1:${srv.address().port}`}/sms/inbound`, billingUrl: `${selfUrl ?? `http://127.0.0.1:${srv.address().port}`}/sms/billing`,
+    webhookSecret: app.webhookSecret(), billingSecret: app.billingSecret(), outbox, clock,
+  }));
+  const server = http.createServer(async (req, res) => {
     try {
-      if (req.method === 'GET' && req.url === '/health') return json(res, 200, { ok: true, executor: executor.kind, executorReady: executor.kind === 'fake' || !!executor.ready, executorStatus: executor.status || null, outbox: outbox.channel, notifier: notifier.configured });
+      if (req.method === 'GET' && req.url === '/health') return json(res, 200, { ok: true, executor: executor.kind, executorReady: executor.kind === 'fake' || !!executor.ready, executorStatus: executor.status || null, outbox: outbox.channel, notifier: notifier.configured, api: app.api?.configured ?? false, aggregator_mock: aggMock });
+      if (req.method === 'GET' && req.url === '/billing') {
+        if (!bearerOk(req, app.enrollToken())) return json(res, 401, { error: 'UNAUTHORIZED' });
+        return json(res, 200, { records: billing.all(), pasaje_bs_float_cents: billing.balanceCents() });
+      }
       if (req.method !== 'POST') return json(res, 404, { error: 'NOT_FOUND' });
       const raw = await readRaw(req);
       if (req.url === '/sms/inbound') {
@@ -38,6 +53,22 @@ export function createServer(app = buildApp(), { clock = () => Math.floor(Date.n
         const body = JSON.parse(raw.toString('utf8'));
         const r = await gateway.handleInbound(body);
         return json(res, 200, { status: r.status, duplicate: !!r.duplicate, signature: r.signature || null });   // the reply itself goes out by SMS, not in this body
+      }
+      if (req.url === '/sms/billing') {
+        const v = verifyBilling({ header: req.headers[SIG_HEADER], raw, secret: app.billingSecret(), nowSec: clock() });
+        if (!v.ok) { log('billing.rejected', { why: v.why }); return json(res, 401, { error: 'BAD_SIGNATURE', why: v.why }); }
+        const r = await billing.record(JSON.parse(raw.toString('utf8')));
+        return json(res, 200, { ok: true, duplicate: r.duplicate, provider_commission_cents: r.record.provider_commission_cents, pasaje_bs_float_cents: billing.balanceCents() });
+      }
+      if (req.url === '/aggregator/mo') {
+        if (!aggMock) return json(res, 404, { error: 'NOT_FOUND' });
+        const body = JSON.parse(raw.toString('utf8'));
+        if (typeof body.from !== 'string' || typeof body.text !== 'string' || body.text.length > 200) return json(res, 400, { error: 'BAD_MO' });
+        return json(res, 200, await agg(server).mo({ from: body.from, text: body.text }));
+      }
+      if (req.url === '/enroll-offline') {
+        if (!bearerOk(req, app.enrollToken())) return json(res, 401, { error: 'UNAUTHORIZED' });
+        return json(res, 200, gateway.enrollOffline(JSON.parse(raw.toString('utf8'))));
       }
       if (req.url === '/enroll' || req.url === '/units') {
         if (!bearerOk(req, app.enrollToken())) return json(res, 401, { error: 'UNAUTHORIZED' });
@@ -52,6 +83,7 @@ export function createServer(app = buildApp(), { clock = () => Math.floor(Date.n
       return json(res, code, { error: code === 500 ? 'INTERNAL' : e.message });
     }
   });
+  return server;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

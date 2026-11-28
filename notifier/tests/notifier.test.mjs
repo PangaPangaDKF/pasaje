@@ -20,7 +20,7 @@ const UNIT = unitPda("Unidad 14").toBase58();
 const DRIVER = web3.Keypair.fromSeed(Buffer.alloc(32, 4)).publicKey.toBase58();
 const PASS = web3.Keypair.fromSeed(Buffer.alloc(32, 2)).publicKey.toBase58();
 const SIG = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYVCJjBRHCaWRbbBUZsXmULe4kFmQx5khgsEqJBe6wfEgwzVdGUUX3";
-const farePaid = (fares = 1n) => encodeEvent("FarePaid", { unit: UNIT, driver: DRIVER, pass: PASS, fares, amount: 5_500_000n * fares, ref: "11".repeat(16) });
+const farePaid = (fares = 1n) => encodeEvent("FarePaid", { unit: UNIT, driver: DRIVER, pass: PASS, fares: Number(fares), amount: 5_500_000n * fares, driver_amount: 5_445_000n * fares, fee: 55_000n * fares, fares_remaining: 24n, fare_ref: Buffer.alloc(16, 0x11) });
 const txLogs = (data, pid = PID) => [
   `Program ${pid} invoke [1]`, "Program log: Instruction: PayFare",
   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]", "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
@@ -33,7 +33,7 @@ function rig({ channels = [], file = null } = {}) {
   const hub = sseHub();
   const written = [];
   const payments = { id: "fake", write: async (p) => { written.push(p); return { ok: true }; } };
-  const reader = memoryReader({ accounts: new Map([[UNIT, encodeAccount("Unit", { driver: DRIVER, name_hash: unitNameHash("Unidad 14"), active: true, rides_total: 0n, bump: 1, name: "Unidad 14", route: "Petare–Chacao" })]]) });
+  const reader = memoryReader({ accounts: new Map([[UNIT, encodeAccount("Unit", { driver: DRIVER, driver_token: DRIVER, name_hash: unitNameHash("Unidad 14"), name: "Unidad 14", route: "Petare–Chacao", active: true, fares_collected: 0n, bump: 1 })]]) });
   const notifier = createNotifier({ programId: PID, store, hub, payments, channels, unitName: unitNameResolver(reader), log: silent });
   return { store, hub, written, payments, notifier };
 }
@@ -44,7 +44,7 @@ test("parse: only Program data emitted by OUR program counts, with per-tx indexe
     ...txLogs(farePaid()),
     `Program ${evil} invoke [1]`, `Program data: ${farePaid()}`, `Program ${evil} success`, // a copycat program
     `Program ${PID} invoke [1]`, `Program ${evil} invoke [2]`, `Program data: ${farePaid()}`, `Program ${evil} success`, // CPI into copycat
-    `Program data: ${encodeEvent("PackBought", { pass: PASS, fares: 25n, price_per_fare: 5_500_000n })}`, `Program ${PID} success`,
+    `Program data: ${encodeEvent("PackBought", { pass: PASS, payer: PASS, kind: 0, owner: Buffer.alloc(32, 1), fares: 25, price_per_fare: 5_500_000n, amount: 137_500_000n, rate_e4: 400000n })}`, `Program ${PID} success`,
   ];
   const evs = parseProgramLogs(logs, PID);
   assert.deepEqual(evs.map((e) => [e.index, e.name]), [[0, "FarePaid"], [1, "PackBought"]]);
@@ -183,7 +183,7 @@ test("SSE delivery + e2e: fake log stream -> driver stream receives the fare in 
   const fare = JSON.parse(events.find((e) => e.event === "pasaje").data);
   assert.equal(fare.unit, UNIT);
   assert.equal(fare.unit_name, "Unidad 14");
-  assert.equal(fare.fares, "1");
+  assert.equal(fare.fares, 1);
   assert.equal(events.find((e) => e.event === "pasaje").id, `${SIG}:0`);
   assert.ok(latency < 1000, `latency ${latency.toFixed(1)} ms`);
   const today = await (await fetch(`${base}/driver/${UNIT}/today`)).json();

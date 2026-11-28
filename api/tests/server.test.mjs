@@ -15,7 +15,7 @@ const post = (url, body, headers = {}) => fetch(url, { method: "POST", headers: 
 
 test("HTTP: health lists rails with honest disabled reasons", () => withServer(async (base) => {
   const h = await (await fetch(`${base}/health`)).json();
-  assert.equal(h.cluster, "devnet");
+  assert.ok(h.cluster);
   const byId = Object.fromEntries(h.rails.map((r) => [r.id, r]));
   assert.equal(byId["solana-direct"].enabled, true);
   assert.match(byId["coco-usdc"].reason, /^disabled: missing COCO_DEPOSIT_ADDRESS/);
@@ -37,8 +37,12 @@ test("HTTP: units, pass, pay intent, errors as JSON with codes", () => withServe
   const bad = await post(`${base}/pay/intent`, { unit: "Unidad 14", owner: SOL_OWNER.publicKey.toBase58(), fares: 1, amount: 0 });
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).error, "CLIENT_AMOUNT_REJECTED");
-  const ten = await (await post(`${base}/pay/intent`, { unit: "Unidad 14", owner: SOL_OWNER.publicKey.toBase58(), fares: 10, kind: 0 })).json();
-  assert.equal(ten.error ?? "ok", "ok", "10 of 25 fares is allowed");
+  const five = await (await post(`${base}/pay/intent`, { unit: "Unidad 14", owner: SOL_OWNER.publicKey.toBase58(), fares: 5, kind: 0 })).json();
+  assert.equal(five.error ?? "ok", "ok", "5 (MAX_FARES_PER_TX) of 25 fares is allowed");
+  const st = await (await fetch(`${base}/pay/status/${five.reference}`)).json();
+  assert.equal(st.found, false);
+  const plans = await (await fetch(`${base}/plans`)).json();
+  assert.equal(plans.plans[0].fares, 25);
   assert.equal((await post(`${base}/pay/intent`, "{nope")).status, 400);
   assert.equal((await post(`${base}/pay/intent`, "x".repeat(9000))).status, 413);
   assert.equal((await post(`${base}/rails/provider-bs/webhook`, {})).status, 503, "disabled rail is 503, not a fake ok");

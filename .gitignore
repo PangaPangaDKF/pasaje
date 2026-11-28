@@ -12,3 +12,4 @@ build/
 id.json
 test-ledger/
 revisiones/*.log
+scripts/node_modules
