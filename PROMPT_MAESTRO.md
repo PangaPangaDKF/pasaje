@@ -140,3 +140,14 @@ delegate/PIN SMS path remains only as fallback.
 4. Pasaje holds a bolívar balance to pay the messaging provider live (SMS + commissions); plan revenue covers those
    costs (record each provider charge; never touch the rider's saldo directly).
 5. Business model = stablecoin (USDC) volume flowing through the app at scale. No business math in the MVP pitch.
+
+## SUPPORT & GUIDE AGENT 2026-11-27 (owner: "n8n o lo aprendido para un agente de soporte y guía")
+Reuse the restaurant bot's proven patterns (restaurante/bot: Spanish parser with guard + fixed replies, human hand-off
+to a Telegram admin group, webhook signature check, PII redaction; channels WhatsApp/yCloud, Telegram) and
+pago-local/asistente (explain before acting + explicit "sí"). Build it as a light Node service inside api/ (no new n8n
+instance now: memory). Riders: how to buy a plan, "¿cuántos pasajes me quedan?" (reads chain), how to pay offline;
+drivers: register unit, enable notifications. Unknown → hand-off to a human. Knowledge = Pasaje docs + Firecrawl Local
+(routes, fare announcements). Rules/fixed answers first; LLM optional (never the restaurant's DeepSeek key). n8n later
+for ops workflows (daily reports).
+Firecrawl Local (`cargo install firecrawl-local`, owner approved; AGPL-3.0, used unmodified as a separate service;
+build with CARGO_TARGET_DIR on the D: work disk) → live USDC/Bs rate for set_rate + fare-change monitor (admin approves).
