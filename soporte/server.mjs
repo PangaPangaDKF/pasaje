@@ -48,6 +48,15 @@ export function apiGetPass(base, fetchImpl = fetch) {
   };
 }
 
+/** Test kit through the bot: POST {PASAJE_FAUCET}/claim {owner} (test networks only; the faucet enforces once per wallet). */
+export function faucetClaim(base, fetchImpl = fetch) {
+  const root = String(base).replace(/\/+$/, "");
+  return async (owner) => {
+    const res = await fetchImpl(`${root}/claim`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner }), signal: AbortSignal.timeout(60_000) });
+    return res.json();
+  };
+}
+
 /** Default hand-off sink: JSONL file (+ optional webhook: n8n / Telegram relay). Summary is already redacted. */
 export function fileHandoff({ file, webhook, fetchImpl = fetch } = {}) {
   return async (summary) => {
@@ -59,7 +68,7 @@ export function fileHandoff({ file, webhook, fetchImpl = fetch } = {}) {
 const hashIp = (ip) => createHash("sha256").update(`pasaje-soporte:${ip}`).digest("hex").slice(0, 10);
 
 export function createSoporteServer({
-  getPass, handoff, kb = loadKb(), classify = null, adminToken = null, rateLimit = {}, trustProxy = false,
+  getPass, claim = undefined, handoff, kb = loadKb(), classify = null, adminToken = null, rateLimit = {}, trustProxy = false,
   log = (line) => console.log(JSON.stringify(line)), now = () => Date.now(),
 } = {}) {
   const limiter = createRateLimiter({ ...rateLimit, now });
@@ -146,7 +155,7 @@ export function createSoporteServer({
         if (h) h.messages.push({ from: "usuario", text: redact(text), at: new Date(now()).toISOString() });
         out = { reply: "Ya le pasé tu mensaje a la persona del equipo 🙏", intent: "con_persona", handoff: true, source: "human" };
       } else {
-        out = await answer(text, { owner, getPass, kb, classify, session: sid, handoff: doHandoff });
+        out = await answer(text, { owner, getPass, claim, kb, classify, session: sid, handoff: doHandoff });
       }
       log({ at: new Date(now()).toISOString(), event: "chat", ip: hashIp(ip), session: sid ? sid.slice(0, 6) : null, intent: out.intent, handoff: out.handoff, text: redact(text) });
       return send(res, 200, { reply: out.reply, intent: out.intent, handoff: out.handoff, human: !!s?.human });
@@ -204,6 +213,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const cfg = llmConfig(env); // throws if pointed at ~/.config/deepseek
   const server = createSoporteServer({
     getPass: env.PASAJE_API ? apiGetPass(env.PASAJE_API) : undefined,
+    claim: env.PASAJE_FAUCET ? faucetClaim(env.PASAJE_FAUCET) : undefined,
     handoff: fileHandoff({ file: env.SOPORTE_HANDOFF_FILE || join(HERE, "data", "handoffs.jsonl"), webhook: env.SOPORTE_HANDOFF_WEBHOOK || null }),
     classify: cfg ? createLlmClassifier(cfg) : null,
     adminToken: env.SOPORTE_ADMIN_TOKEN || null,

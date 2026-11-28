@@ -99,7 +99,7 @@ stack_services() {
   PASAJE_SMS_DATA="$PSJ_DATA/sms" PASAJE_SMS_CONFIG="$PSJ_DATA/sms-cfg" PASAJE_API_URL=http://127.0.0.1:8790 AGG_MOCK=1 \
     PASAJE_SMS_ENROLL_TOKEN="$ENROLL_TOKEN" PORT=8792 start sms "$LOGS/sms.log" node "$ROOT/sms-gateway/server.mjs"
   # support bot: "¿cuántos pasajes me quedan?" -> GET {PASAJE_API}/pass/:owner; hand-offs to a local JSONL
-  PASAJE_API=http://127.0.0.1:8790 SOPORTE_HANDOFF_FILE="$PSJ_DATA/soporte/handoffs.jsonl" PORT=8793 \
+  PASAJE_API=http://127.0.0.1:8790 PASAJE_FAUCET=http://127.0.0.1:8794 SOPORTE_HANDOFF_FILE="$PSJ_DATA/soporte/handoffs.jsonl" PORT=8793 \
     start soporte "$LOGS/soporte.log" node "$ROOT/soporte/server.mjs"
   local urls=(http://127.0.0.1:8787/health http://127.0.0.1:8790/health http://127.0.0.1:8791/health http://127.0.0.1:8792/health http://127.0.0.1:8793/health)
   if [ "${1:-}" = faucet ]; then

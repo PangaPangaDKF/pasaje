@@ -1,7 +1,7 @@
 // Pasaje support & guide bot. answer(text, ctx) -> { reply, intent, handoff }.
 // Rules first (fixed replies, restaurante/bot pattern), KB retrieval for "¿cómo…?" questions, optional LLM classifier,
 // and a hand-off to a human for anything unknown, angry or complex. It NEVER moves money and NEVER asks for keys,
-// seed phrases or PINs.
+// seed phrases or PINs. The only thing it can trigger is the TEST kit on a test network (faucet, once per wallet).
 //
 // ctx = {
 //   owner?:    rider's wallet address (base58 or 0x…), from the page that embeds the widget
@@ -9,6 +9,7 @@
 //   handoff?:  async (summary) => void                 (summary is redacted: no PII, no secrets)
 //   kb?:       createKb(...) instance (default: soporte/kb/*.md)
 //   classify?: async (text, intents) => intent|null    (optional LLM; default off)
+//   claim?:    async (owner) => { ok, message, error }  (test kit; prod: POST {PASAJE_FAUCET}/claim; test networks only)
 // }
 
 import { normalize, words } from "./normalize.mjs";
@@ -21,8 +22,11 @@ export const INTENTS = [
   "saludo", "ayuda", "consultar_pasajes", "comprar_plan", "pagar_qr", "pagar_sin_camara", "preparar_offline", "pagar_offline",
   "chofer_registrar", "chofer_avisos", "chofer_cobrar", "problema_aviso", "problema_saldo", "problema_telefono",
   "problema_offline", "problema_complejo", "seguridad", "secreto", "humano", "molesto", "despedida", "fuera_de_tema",
-  "faq", "desconocido",
+  "reclamar_kit", "faq", "desconocido",
 ];
+
+// test kit (devnet): needs kit/test/free wording — "reclamar un cobro" is a COMPLAINT, not a kit claim
+const KIT = /\b(kit|faucet|grifo)\b|\b(usdc|sol|saldo|tokens?|fondos)( de)? (gratis|prueba)\b|\breclam\w* (mi |el |un |los |unos )?(kit|usdc|sol|regalo|prueba)\b/;
 
 // ---------- patterns (on the normalised text: folded, no accents, " w1 w2 … ") ----------
 const GREET = /^ (hola|holi|buenas|buenos dias|buen dia|buenas tardes|buenas noches|epa|epale|hey|saludos|que tal|que mas|q tal)\b/;
@@ -33,7 +37,7 @@ const HELP = /\b(ayuda|ayudame|ayudar|menu|opciones|que puedes hacer|que haces|c
 
 const HUMAN = /\b(hablar con (una persona|alguien|un humano|un agente|un asesor|el encargado|soporte)|una persona real|persona|humano|agente humano|asesor|operador|encargado|atencion al cliente|representante)\b/;
 const ANGRY = /\b(estafa\w*|ladron\w*|basura|porqueria|mierda|cono|verga|carajo|maldit\w*|inutil\w*|sinverguenza\w*|no sirve para nada|que vaina tan mala|denunci\w*|demand\w*|harto|harta|arrech\w*)\b/;
-const COMPLEX = /\b(dos veces|2 veces|doble cobro|cobro doble|cobrado doble|reembols\w*|devolu\w*|devuelv\w*|de mas|me descontaron (dos|2|mas)|no me (llego|devolvieron) (la plata|el dinero|el usdc|mi plata)|pague (y|pero) no (me )?(dieron|cargaron|llegaron|aparecen)|no aparecen? (mis |los )?pasajes)\b/;
+const COMPLEX = /\b(no reconozco|cobro (indebido|raro|extra\w*)|reclam\w* (un |el |este |ese )?(cobro|pago|cargo|descuento)|dos veces|2 veces|doble cobro|cobro doble|cobrado doble|reembols\w*|devolu\w*|devuelv\w*|de mas|me descontaron (dos|2|mas)|no me (llego|devolvieron) (la plata|el dinero|el usdc|mi plata)|pague (y|pero) no (me )?(dieron|cargaron|llegaron|aparecen)|no aparecen? (mis |los )?pasajes)\b/;
 
 const SECURITY = /\b(pin|semilla|seed|clave privada|llave privada|private key|frase (secreta|de recuperacion|semilla)|contrasena|palabras secretas|12 palabras|24 palabras)\b/;
 
@@ -67,8 +71,9 @@ const OWNER_RE = /(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9A-H
 
 // ---------- fixed replies ----------
 const R = {
+  reclamar_kit: "Conecta tu billetera en Pasaje y toca «🎁 Reclama tu kit de prueba», o pégame aquí la dirección PÚBLICA de tu billetera Solana (nunca la clave ni la frase secreta) y te lo envío. Es red de prueba: no tiene valor real.",
   saludo: "¡Epa, hola! 👋 Soy el asistente de Pasaje. Te ayudo a pagar tu pasaje, ver cuántos te quedan, comprar un plan o pagar sin internet. ¿Qué necesitas?",
-  ayuda: "Te puedo ayudar con:\n• Pagar pasaje (con el QR o eligiendo la unidad)\n• Consultar pasajes (cuántos te quedan)\n• Preparar pago sin internet\n• Pagar sin internet (SMS o QR firmado)\n• Comprar plan (5 USDC = 25 pasajes)\nY si eres chofer: registrar tu unidad, activar avisos y cobrar pagos sin internet. ¿Qué quieres hacer?",
+  ayuda: "Te puedo ayudar con:\n• Pagar pasaje (con el QR o eligiendo la unidad)\n• Consultar pasajes (cuántos te quedan)\n• Preparar pago sin internet\n• Pagar sin internet (SMS o QR firmado)\n• Comprar plan (5 USDC = 25 pasajes)\n• Kit de prueba gratis (devnet): escribe «quiero mi kit de prueba»\nY si eres chofer: registrar tu unidad, activar avisos y cobrar pagos sin internet. ¿Qué quieres hacer?",
   comprar_plan: "Toca «Comprar plan»: 5 USDC = 25 pasajes. El precio de cada pasaje queda fijo cuando compras. Si abriste Pasaje dentro de Coco Wallet, pagas con tu USDC de Coco. No necesitas SOL: la comisión la paga Pasaje. (Es una demo en devnet: no es dinero real.)",
   pagar_qr: "Toca «Pagar pasaje» y escanea el QR de la unidad. Confirmas con un toque y listo: se descuenta 1 pasaje, te digo cuántos te quedan y al chofer le aparece «Pasaje recibido». No necesitas SOL.",
   pagar_sin_camara: "Tranquilo, sin cámara también se puede: en «Pagar pasaje», si la cámara no abre o no lee el QR, elige la unidad por su número o su nombre (por ejemplo «Unidad 14») en la lista o el buscador, y confirmas igual.",
@@ -102,6 +107,17 @@ const firstNumber = (...vals) => {
   return null;
 };
 
+async function claimReply(owner, ctx) {
+  if (!owner) return R.reclamar_kit;
+  if (typeof ctx.claim !== "function") return "Ahorita no puedo enviar el kit de prueba desde aquí. Tócalo en la página: «🎁 Reclama tu kit de prueba».";
+  let r;
+  try { r = await ctx.claim(owner); } catch {
+    return "No pude enviar el kit de prueba ahorita (sin conexión con el servicio). Intenta en un momento o tócalo en la página.";
+  }
+  if (r?.ok) return r.message || "¡Listo! Ya tienes tu kit de prueba: USDC de prueba para 20 pasajes y un poco de SOL.";
+  return r?.message || "No pude enviar el kit de prueba ahorita. Intenta en un momento.";
+}
+
 async function consultReply(owner, ctx, n) {
   if (!owner) {
     return "Para ver tus pasajes abre Pasaje con tu billetera conectada y toca «Consultar pasajes», o pégame aquí la dirección PÚBLICA de tu billetera (nunca la clave ni la frase secreta).";
@@ -134,6 +150,7 @@ export function classify(text) {
   if (NOTIFY_NOUN.test(n) && NOT_ARRIVED.test(n)) return "problema_aviso";
   if (COMPLEX.test(n)) return "problema_complejo";
   if (HUMAN.test(n)) return "humano";
+  if (KIT.test(n)) return "reclamar_kit";
   if (OFFLINE_EMPTY.test(n)) return "problema_offline";
   if (NO_BALANCE.test(n)) return "problema_saldo";
   const driver = DRIVER.test(n);
@@ -190,12 +207,13 @@ export async function answer(text, ctx = {}) {
   if (!intent && typeof ctx.classify === "function") {
     try {
       const got = await ctx.classify(raw, INTENTS.filter((i) => !["faq", "secreto"].includes(i)));
-      if (got && got !== "desconocido" && (R[got] !== undefined || got === "consultar_pasajes")) { intent = got; source = "llm"; }
+      if (got && got !== "desconocido" && (R[got] !== undefined || got === "consultar_pasajes" || got === "reclamar_kit")) { intent = got; source = "llm"; }
     } catch { /* LLM down: fall through to the human */ }
   }
   if (!intent) { intent = "desconocido"; source = "fallback"; }
 
   if (intent === "consultar_pasajes") reply = await consultReply(owner, ctx, normalize(raw));
+  else if (intent === "reclamar_kit") reply = await claimReply(owner, ctx);
   else reply = R[intent];
   // greeting + question in one message: greet back, then answer
   if (intent !== "saludo" && GREET.test(normalize(raw)) && !["molesto", "secreto"].includes(intent)) reply = `¡Hola! ${reply}`;

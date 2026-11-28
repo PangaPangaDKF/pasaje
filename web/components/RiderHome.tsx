@@ -17,6 +17,7 @@ import { OfflinePanel, OfflinePay } from "./Offline";
 import { HomeMenu } from "./HomeMenu";
 import { SoporteBubble } from "./SoporteBubble";
 import { RateCard } from "./RateCard";
+import { ClaimCard } from "./ClaimCard";
 import { offlineCountText } from "@/lib/offline";
 import { consultaText, homeLabel, type HomeAction } from "@/lib/home";
 import { clusterLabel } from "@/lib/format";
@@ -85,6 +86,7 @@ export function RiderHome() {
         <StatusBanners api={health} />
       )}
 
+      {online ? <ClaimCard owner={signer.publicKey ?? null} kind={signer.kind} cluster={health.state === "up" ? health.data.cluster : ""} onClaimed={() => void refresh()} /> : null}
       <HomeMenu onPick={open} />
       {online ? <RateCard owner={signer.publicKey ?? null} /> : null}
 

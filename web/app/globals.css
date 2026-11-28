@@ -271,3 +271,4 @@ body:has(.sheet) .psj-b { display: none; }
 .rate { display: grid; gap: 10px; margin-top: 4px; }
 .rate__line { margin: 0; text-align: center; font-weight: 700; font-size: 16px; color: var(--text); }
 .banner--rate { background: #0d1f18; border: 1px solid var(--green); color: #c9ffe6; margin: 0; }
+.claim { display: grid; gap: 6px; }
