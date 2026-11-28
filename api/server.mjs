@@ -55,9 +55,14 @@ export function makeServer({ intents, rails, relayer, operator, offline, rate, a
     // OFFLINE (durable nonce + partial signing): setup K slots, read them, redeem an offline-signed fare
     ["POST", /^\/offline\/setup$/, async (_m, raw, req) => offline.setup(parseJson(raw), { token: req.headers["x-relayer-token"] })],
     ["GET", /^\/offline\/slots\/([^/]+)$/, async (m) => offline.slots(decodeURIComponent(m[1]))],
+    // EXTERNAL wallet: unsigned set_sms_delegate / revoke_sms_delegate (fee payer = relayer); the owner signs -> /pay/submit
+    ["POST", /^\/offline\/delegate\/intent$/, async (_m, raw) => {
+      const b = parseJson(raw);
+      return offline.delegateIntent({ owner: b.owner, delegate: b.delegate, revoke: b.revoke === true, ...(b.max_fares_per_day !== undefined ? { max_fares_per_day: b.max_fares_per_day } : {}) });
+    }],
     ["POST", /^\/offline\/redeem$/, async (_m, raw) => {
       const b = parseJson(raw);
-      return offline.redeem({ owner: b.owner, unit: b.unit, k: b.k, signature: b.signature, channel: b.channel === "sms" ? "sms" : "api" });
+      return offline.redeem({ owner: b.owner, unit: b.unit, k: b.k, signature: b.signature, channel: b.channel === "sms" ? "sms" : "api", mode: b.mode ?? "owner" });
     }],
     // the DRIVER's page scans the rider's signed QR (made offline) and relays it here; same verification as SMS
     ["POST", /^\/driver\/relay-qr$/, async (_m, raw) => {

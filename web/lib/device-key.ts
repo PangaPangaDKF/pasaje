@@ -8,10 +8,13 @@ import { b64ToBytes, bytesToB64 } from "./tx.ts";
 import type { KVStore } from "./offline.ts";
 
 export const DEVICE_KEY = "pasaje:devnet:device-key";
+// Separate slot "delegate": the key an EXTERNAL wallet (Phantom/Solflare) authorises as its pass's SMS delegate so this
+// phone can pay offline. It owns no pass and holds no fares; the owner caps it per day and can revoke it on-chain.
+export const DELEGATE_KEY = "pasaje:devnet:delegate-key";
 
-export function loadDeviceKey(s: KVStore): Keypair | null {
+function loadKey(s: KVStore, slot: string): Keypair | null {
   try {
-    const raw = s.getItem(DEVICE_KEY);
+    const raw = s.getItem(slot);
     if (!raw) return null;
     const bytes = b64ToBytes(raw);
     return bytes.length === 64 ? Keypair.fromSecretKey(bytes) : null;
@@ -19,11 +22,15 @@ export function loadDeviceKey(s: KVStore): Keypair | null {
     return null;
   }
 }
-
-export function createDeviceKey(s: KVStore): Keypair {
-  const existing = loadDeviceKey(s);
-  if (existing) return existing; // never overwrite: its pass holds fares
+function createKey(s: KVStore, slot: string): Keypair {
+  const existing = loadKey(s, slot);
+  if (existing) return existing; // never overwrite: a pass (device) or an on-chain authorisation (delegate) points at it
   const kp = Keypair.generate();
-  s.setItem(DEVICE_KEY, bytesToB64(kp.secretKey));
+  s.setItem(slot, bytesToB64(kp.secretKey));
   return kp;
 }
+
+export const loadDeviceKey = (s: KVStore): Keypair | null => loadKey(s, DEVICE_KEY);
+export const createDeviceKey = (s: KVStore): Keypair => createKey(s, DEVICE_KEY);
+export const loadDelegateKey = (s: KVStore): Keypair | null => loadKey(s, DELEGATE_KEY);
+export const createDelegateKey = (s: KVStore): Keypair => createKey(s, DELEGATE_KEY);

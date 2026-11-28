@@ -44,6 +44,8 @@ const T = { // replies: GSM-7 only (no a/e/i/o/u accents, n-tilde is fine) so ea
   offUsed: 'Ese pago sin internet ya se uso. Conectate una vez para renovarlo. No se cobro de nuevo.',
   offNoSlot: 'Ese pago sin internet no esta activo. Activalo en la app con internet.',
   offNoFares: 'No te quedan pasajes. Recarga en la app.',
+  offCap: 'Llegaste al limite de pasajes por dia sin internet. Manana se renueva. No se cobro.',
+  offNoDelegate: 'Este telefono ya no esta autorizado para pagar sin internet. Autorizalo en la app con internet. No se cobro.',
   offDup: (label, left) => `Ese pago a ${label} ya estaba registrado. No se cobro de nuevo. Te quedan ${left}.`,
   saldoSimple: (left, slots) => `Te quedan ${left} pasajes. Pagos sin internet disponibles: ${slots}.`,
 };
@@ -189,14 +191,15 @@ export function createGateway({ store, executor, outbox, notifier, api = null, l
       } catch (e) { log('saldo.failed', { error: e.code }); return { status: 'chain_unavailable', reply: T.chainDown }; }
     }
     try {
-      const r = await api.redeem({ owner: link.owner, unit: p.unit, k: p.k, signature: p.signature });
+      const r = await api.redeem({ owner: link.owner, unit: p.unit, k: p.k, signature: p.signature, ...(p.mode ? { mode: p.mode } : {}) });
       log('fare.paid.offline', { unit: r.unit, k: p.k, signature: r.signature, duplicate: !!r.duplicate });
       if (r.duplicate) return { status: 'duplicate', reply: T.offDup(`Unidad ${p.unit}`, r.fares_left ?? '?'), signature: r.signature };
       return { status: 'paid', reply: T.offPaid(unitLabel(p.unit), r.fares_left ?? '?', r.offline_slots ?? '?'), signature: r.signature, explorer: r.explorer };
     } catch (e) {
       log('fare.offline.failed', { error: e.code });
       const reply = e.code === 'BAD_SIGNATURE' ? T.offBadSig : e.code === 'SLOT_USED' || e.code === 'NONCE_USED' ? T.offUsed
-        : e.code === 'NO_SLOT' ? T.offNoSlot : e.code === 'NOT_ENOUGH_FARES' ? T.offNoFares : e.code === 'UNIT_NOT_FOUND' || e.code === 'UNIT_INACTIVE' ? T.unit
+        : e.code === 'NO_SLOT' ? T.offNoSlot : e.code === 'NOT_ENOUGH_FARES' ? T.offNoFares
+        : e.code === 'SMS_CAP' ? T.offCap : e.code === 'NO_DELEGATE' ? T.offNoDelegate : e.code === 'UNIT_NOT_FOUND' || e.code === 'UNIT_INACTIVE' ? T.unit
         : e.code === 'API_UNAVAILABLE' ? T.chainDown : T.failed;
       return { status: 'failed', reply, error: e.code };
     }

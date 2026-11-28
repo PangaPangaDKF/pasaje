@@ -2,9 +2,9 @@
 // One signer for every page, in this order:
 //  1. Coco Wallet (only when the page runs inside the Coco WebView): address via MiniApp.getAddress(), fares paid with
 //     MiniApp.signMessage() of the API's EVM message ("Coco signs, Solana verifies" -> /pay/evm).
-//  2. A connected Solana wallet (Wallet Standard / Phantom / Solana Mobile).
-//  3. "Billetera de este teléfono": a devnet key kept in localStorage (lib/device-key.ts); the only signer that can
-//     pay with NO internet.
+//  2. A connected Solana wallet (Wallet Standard / Phantom / Solana Mobile). It cannot sign without data, so offline
+//     fares use a DELEGATE key kept in this browser that the wallet authorised once (lib/offline-delegate.ts).
+//  3. "Billetera de este teléfono": a devnet key kept in localStorage (lib/device-key.ts); signs offline fares itself.
 // The wallet only SIGNS; the relayer is the fee payer and the API/relayer send the transaction.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
@@ -13,6 +13,8 @@ import { b64ToBytes, bytesToB64 } from "@/lib/tx";
 import { walletError, PasajeError } from "@/lib/errors";
 import { createDeviceKey, loadDeviceKey } from "@/lib/device-key";
 import { isCocoWebView, cocoErrorText } from "@/lib/coco";
+import { messageSignerB58 } from "@/lib/offline-delegate";
+import { ed25519 } from "@noble/curves/ed25519";
 
 const USE_DEVICE = "pasaje:devnet:use-device";
 
@@ -76,8 +78,14 @@ export interface Signer {
   label: string;
   /** Solana kinds: sign the API's unsigned tx (fee payer = relayer). */
   signTx: (b64: string) => Promise<string>;
-  /** Coco: personal_sign of the API's exact message -> 0x signature. */
+  /**
+   * Coco: personal_sign of the API's exact message -> 0x signature.
+   * Solana wallet: wallet-adapter signMessage of the exact UTF-8 bytes -> base58 Ed25519 signature (e.g. the offline
+   * setup challenge that authorises this phone's delegate key).
+   */
   signMessage: (message: string) => Promise<string>;
+  /** false when the connected wallet cannot sign messages (then offline needs "Billetera de este teléfono"). */
+  canSignMessage: boolean;
   device: Keypair | null;
 }
 
@@ -95,6 +103,7 @@ export function useSigner(): Signer {
         kind: "coco",
         label: "Coco Wallet",
         device: null,
+        canSignMessage: true,
         signTx: async () => {
           throw new PasajeError("wallet", "COCO_NO_SOLANA", "Dentro de Coco se paga con tu firma de Coco.");
         },
@@ -115,7 +124,15 @@ export function useSigner(): Signer {
         kind: "wallet",
         label: wallet.wallet?.adapter.name ?? "Billetera",
         device: null,
-        signMessage: noSign,
+        canSignMessage: !!wallet.signMessage,
+        signMessage: async (message) => {
+          if (!wallet.signMessage) throw walletError(new Error("esta billetera no firma mensajes"));
+          try {
+            return await messageSignerB58(wallet.signMessage)(message);
+          } catch (e) {
+            throw walletError(e);
+          }
+        },
         signTx: async (b64) => {
           if (!wallet.signTransaction) throw walletError(new Error("esta billetera no firma transacciones"));
           try {
@@ -133,7 +150,8 @@ export function useSigner(): Signer {
         kind: "device",
         label: "Billetera de este teléfono",
         device,
-        signMessage: noSign,
+        canSignMessage: true,
+        signMessage: async (message) => messageSignerB58(async (b) => ed25519.sign(b, device.secretKey.slice(0, 32)))(message),
         signTx: async (b64) => {
           const tx = VersionedTransaction.deserialize(b64ToBytes(b64));
           tx.sign([device]);
@@ -141,6 +159,6 @@ export function useSigner(): Signer {
         },
       };
     }
-    return { publicKey: null, kind: null, label: "", device: null, signTx: noSign, signMessage: noSign };
-  }, [coco, wallet.connected, wallet.publicKey, wallet.wallet, wallet.signTransaction, device]);
+    return { publicKey: null, kind: null, label: "", device: null, signTx: noSign, signMessage: noSign, canSignMessage: false };
+  }, [coco, wallet.connected, wallet.publicKey, wallet.wallet, wallet.signTransaction, wallet.signMessage, device]);
 }

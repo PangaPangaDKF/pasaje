@@ -53,7 +53,7 @@ export function RiderHome() {
   const signer = useSigner();
   const { enableDevice } = useSignerCtx();
   const { pass, stale, error, loading, refresh } = usePass(signer.publicKey);
-  const off = useOfflineKit(signer.device);
+  const off = useOfflineKit(signer);
   const [screen, setScreen] = useState<HomeAction | null>(null);
   const [offlineUnit, setOfflineUnit] = useState<string | null>(null);
   const params = useSearchParams();
@@ -63,7 +63,8 @@ export function RiderHome() {
 
   const offline = !online;
   const close = () => setScreen(null);
-  const k = signer.kind === "device" && off.kit ? off.available.length : 0;
+  // device wallet (owner signs) or external wallet (its authorised delegate key signs): both count their slots
+  const k = off.kit ? off.available.length : 0;
 
   function open(id: HomeAction) {
     if (id === "consultar") void refresh();
@@ -127,7 +128,7 @@ export function RiderHome() {
           {!signer.publicKey ? (
             <NeedWallet />
           ) : offline ? (
-            <p className="note note--warn">Para preparar tus pagos necesitas internet una vez. {signer.kind === "device" && off.kit ? `${offlineCountText(off.available.length)}.` : ""}</p>
+            <p className="note note--warn">Para preparar tus pagos necesitas internet una vez. {off.kit ? `${offlineCountText(off.available.length)}.` : ""}</p>
           ) : (
             <OfflinePanel signer={signer} off={off} onUseDevice={enableDevice} />
           )}
@@ -137,9 +138,7 @@ export function RiderHome() {
       {/* 4. Pagar sin internet: sign on the phone, deliver by ONE SMS or a signed QR the driver scans. */}
       {screen === "sin-internet" ? (
         <Screen id="sin-internet" onClose={close}>
-          {!signer.publicKey ? (
-            <NeedWallet />
-          ) : signer.kind === "device" && off.kit && off.available.length > 0 ? (
+          {off.kit && off.available.length > 0 ? (
             <>
               <p className="muted small center">{offlineCountText(off.available.length)}</p>
               <Scanner
@@ -149,12 +148,14 @@ export function RiderHome() {
                 sub="La cámara funciona sin datos."
               />
             </>
+          ) : !signer.publicKey && !off.kit ? (
+            <NeedWallet />
           ) : (
             <>
               <p className="note note--warn">
                 {signer.kind === "coco"
                   ? "Coco necesita internet. Para pagar sin datos abre Pasaje en el navegador de tu teléfono y prepara tus pagos antes."
-                  : signer.kind === "device" && off.kit
+                  : off.kit
                     ? "Ya usaste todos tus pagos sin internet. Conéctate una vez para renovarlos."
                     : "No preparaste pagos sin internet en este teléfono. Hazlo antes de salir, con datos."}
               </p>
@@ -177,8 +178,8 @@ export function RiderHome() {
         )
       ) : null}
 
-      {offlineUnit && off.kit && signer.device ? (
-        <OfflinePay unitName={offlineUnit} kit={off.kit} available={off.available} device={signer.device} onConsume={off.consume} onClose={() => setOfflineUnit(null)} />
+      {offlineUnit && off.kit && off.signingKey ? (
+        <OfflinePay unitName={offlineUnit} kit={off.kit} available={off.available} signingKey={off.signingKey} onConsume={off.consume} onClose={() => setOfflineUnit(null)} />
       ) : null}
 
       <SoporteBubble owner={signer.publicKey} />

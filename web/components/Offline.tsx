@@ -1,10 +1,13 @@
 "use client";
 // Offline fares on the rider's phone: prepare (online, once) and pay (no internet): build + sign the partial-signed
-// transaction with the device key, then deliver it by ONE SMS (saldo) or as a signed QR the driver scans.
+// transaction, then deliver it by ONE SMS (saldo) or as a signed QR the driver scans.
+// Who signs offline: the device wallet key itself, or — with an EXTERNAL wallet (Phantom/Solflare cannot sign without
+// data) — a delegate key kept in this browser that the wallet authorised once on-chain (lib/offline-delegate.ts).
 import { useEffect, useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Keypair } from "@solana/web3.js";
-import { findUnit, isGsm7Safe, offlineCountText, qrPayload, signOffline, smsBody, smsHref, SMS_MAX, type OfflineKit, type OfflineSlot } from "@/lib/offline";
+import { findUnit, isGsm7Safe, kitMode, offlineCountText, qrPayload, signOffline, smsBody, smsHref, SMS_MAX, type OfflineKit, type OfflineSlot } from "@/lib/offline";
+import { DELEGATE_CAP, DELEGATE_COPY } from "@/lib/offline-delegate";
 import type { Signer } from "./useSigner";
 import type { useOfflineKit } from "./useOffline";
 
@@ -19,14 +22,8 @@ export function OfflinePanel({ signer, off, onUseDevice }: { signer: Signer; off
       </section>
     );
   }
-  if (signer.kind !== "device") {
-    return (
-      <section className="card card--quiet">
-        <p className="muted small">Los pagos sin internet se firman con la billetera de este teléfono (tu billetera externa no abre sin datos).</p>
-        <button className="btn btn--ghost btn--block" type="button" onClick={onUseDevice}>Usar billetera de este teléfono</button>
-      </section>
-    );
-  }
+  if (signer.kind === "wallet") return <DelegatePanel signer={signer} off={off} onUseDevice={onUseDevice} />;
+  if (signer.kind !== "device") return null;
   const k = off.available.length;
   return (
     <section className="card card--quiet">
@@ -51,14 +48,50 @@ export function OfflinePanel({ signer, off, onUseDevice }: { signer: Signer; off
   );
 }
 
+/** External wallet: authorise this phone once (set_sms_delegate, cap/day), prepare the slots, "Quitar" revokes. */
+function DelegatePanel({ signer, off, onUseDevice }: { signer: Signer; off: KitState; onUseDevice: () => void }) {
+  const k = off.available.length;
+  const cap = off.kit?.max_per_day ?? DELEGATE_CAP;
+  if (!signer.canSignMessage) {
+    return (
+      <section className="card card--quiet">
+        <p className="muted small">Tu billetera no permite firmar mensajes, así que no puede autorizar este teléfono. Para pagar sin datos usa la billetera de este teléfono.</p>
+        <button className="btn btn--ghost btn--block" type="button" onClick={onUseDevice}>Usar billetera de este teléfono</button>
+      </section>
+    );
+  }
+  return (
+    <section className="card card--quiet">
+      {off.kit ? (
+        <div className="card__row">
+          <span className="card__title">Este teléfono está autorizado</span>
+          <span className={`badge ${k > 0 ? "badge--ok" : ""}`}>{k} listos</span>
+        </div>
+      ) : null}
+      <p className="muted small">{DELEGATE_COPY(cap)}</p>
+      {off.kit ? (
+        <p className="muted small">{offlineCountText(k)}. Sin datos, escanea el QR de la unidad y envía un SMS (o muestra tu QR al chofer). Hasta {cap} por día.</p>
+      ) : null}
+      <button className="btn btn--secondary btn--block" type="button" disabled={off.busy} onClick={() => off.prepare()}>
+        {off.busy ? "Esperando tu billetera…" : off.kit ? "Renovar pagos sin internet" : "Autorizar este teléfono"}
+      </button>
+      {off.kit ? (
+        <button className="btn btn--ghost btn--block" type="button" disabled={off.busy} onClick={() => off.revoke()}>Quitar</button>
+      ) : null}
+      {off.error ? <p className="note note--bad">{off.error}</p> : null}
+    </section>
+  );
+}
+
 type PayState = { s: "signed"; slot: OfflineSlot; body: string; qr: string } | { s: "error"; msg: string };
 
 /** No internet: sign for this unit and hand over SMS / QR. The slot is marked used locally at signing time. */
-export function OfflinePay({ unitName, kit, available, device, onConsume, onClose }: {
+export function OfflinePay({ unitName, kit, available, signingKey, onConsume, onClose }: {
   unitName: string;
   kit: OfflineKit;
   available: OfflineSlot[];
-  device: Keypair;
+  /** the device wallet key (owner mode) or the delegate key the external wallet authorised (delegate mode) */
+  signingKey: Keypair;
   onConsume: (slot: OfflineSlot) => void;
   onClose: () => void;
 }) {
@@ -69,8 +102,9 @@ export function OfflinePay({ unitName, kit, available, device, onConsume, onClos
     const slot = available[0];
     if (!slot) return { s: "error", msg: "Ya usaste todos tus pagos sin internet. Conéctate una vez para renovarlos." };
     try {
-      const { signature } = signOffline(kit, slot, unit, device);
-      return { s: "signed", slot, body: smsBody(unit.name, slot.k, signature), qr: qrPayload(kit.owner, unit.name, slot.k, signature) };
+      const mode = kitMode(kit);
+      const { signature } = signOffline(kit, slot, unit, signingKey);
+      return { s: "signed", slot, body: smsBody(unit.name, slot.k, signature, mode), qr: qrPayload(kit.owner, unit.name, slot.k, signature, mode) };
     } catch (e) {
       return { s: "error", msg: e instanceof Error ? e.message : String(e) };
     }

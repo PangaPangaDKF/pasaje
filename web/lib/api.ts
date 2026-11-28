@@ -114,6 +114,7 @@ export interface RedeemResult {
   owner?: string;
   unit?: string; // normalized unit name
   k?: number;
+  mode?: "owner" | "delegate";
   channel?: string;
   signature?: string;
   explorer?: string;
@@ -134,7 +135,19 @@ export interface OfflineSetup {
   sms_number?: string;
   sms_cost_bs?: string;
   created?: number;
+  mode?: "owner" | "delegate";
+  delegate?: string; // the pass's SMS delegate ON-CHAIN (setup with `delegate`, and GET slots when one is set)
+  sms_max_per_day?: number;
   slots: OfflineSlot[];
+}
+/** POST /offline/delegate/intent answer: unsigned set_sms_delegate / revoke_sms_delegate, fee payer = relayer. */
+export interface DelegateIntent {
+  owner: string;
+  delegate?: string;
+  max_fares_per_day?: number;
+  revoke?: boolean;
+  fee_payer: string;
+  tx: string;
 }
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -185,7 +198,9 @@ export function pasajeApi(base: string, fetchImpl: FetchLike = fetch) {
     payStatus: async (reference: string) => toPayStatus(await call<RawPayStatus>(base, `/pay/status/${encodeURIComponent(reference)}`, {}, fetchImpl)),
     cocoOrder: (owner: string, fares: number) => post<CocoOrder>("/rails/coco-usdc/order", { owner, kind: 1, fares }),
     orderStatus: (rail: string, id: string) => call<{ id: string; status: string }>(base, `/rails/${encodeURIComponent(rail)}/order/${encodeURIComponent(id)}`, {}, fetchImpl),
-    offlineSetup: (body: { owner: string; ts: number; proof: string }) => post<OfflineSetup>("/offline/setup", body),
+    offlineSetup: (body: { owner: string; ts: number; proof: string; delegate?: string }) => post<OfflineSetup>("/offline/setup", body),
+    /** External wallet: authorise (or revoke) this phone's delegate key; the owner signs the tx, then submit(). */
+    offlineDelegateIntent: (body: { owner: string; delegate?: string; max_fares_per_day?: number; revoke?: boolean }) => post<DelegateIntent>("/offline/delegate/intent", body),
     offlineSlots: (owner: string) => call<OfflineSetup>(base, `/offline/slots/${encodeURIComponent(owner)}`, {}, fetchImpl),
     /** The DRIVER's page relays the rider's signed offline QR; the API verifies the rider signature, co-signs, submits. */
     relayQr: (payload: string) => post<RedeemResult>("/driver/relay-qr", { payload }),
