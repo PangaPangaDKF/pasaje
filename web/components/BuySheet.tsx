@@ -254,7 +254,7 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
                   {step.order.rail === "coco" ? (
                     <p className="muted small">Pagas con tu USDC de Coco ({step.order.o.network}). {step.order.o.aviso ?? ""}</p>
                   ) : (
-                    <p className="muted small">Comisión de red: la paga Pasaje (tú necesitas 0 SOL).</p>
+                    <p className="muted small">Sin costos extra: pagas solo tus pasajes en USDC.</p>
                   )}
                 </div>
                 <button className="btn btn--primary btn--block btn--big" type="button" disabled={step.s === "signing"} onClick={() => sign(step.order)}>

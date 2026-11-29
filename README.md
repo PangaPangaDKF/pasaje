@@ -1,10 +1,13 @@
 # Pasaje — pay the bus fare on Solana
 
+> **Pasaje App elimina el efectivo y el lento Pago Móvil en autobuses: prepaga con Solana y paga por QR, incluso sin internet.**
+> *Pasaje App removes cash and slow mobile transfers from buses: prepay on Solana and pay by QR, even offline.*
+
 **Dev3pack Solana Hackathon (27–29 Nov 2026) · Solana devnet**
 
 In Venezuela the urban bus fare (Bs. 230, anchored to US$ 0.25) changes every month, cash is scarce, and drivers verify
 mobile bank transfers by hand while driving — fake transfer screenshots are a known scam. **Pasaje** turns a fare plan
-into a balance on the rider's phone: the rider scans the bus QR and pays with one tap, needing **zero SOL**, and the
+into fares already paid in USDC on the rider's phone: the rider scans the bus QR and pays with one tap, and the
 driver's phone shows *"Pasaje recibido · Unidad 14"* about a second later, from a confirmed Solana transaction that a
 screenshot cannot fake. No internet? The rider pays with a signed **SMS**.
 
@@ -18,7 +21,7 @@ screenshot cannot fake. No internet? The rider pays with a signed **SMS**.
 `/jueces` walks you through 4 steps: **1)** sign in with email or Google (Pollar), **2)** one Pollar button creates
 your wallet, claims the one-time test kit (5 devnet USDC) and buys the 25-fare plan, **3)** pay Unit 14, **4)** watch
 `/chofer/14` light up. Open the driver page on a second device to see it live. Pasaje is not self-custody: riders buy
-their plan only through Pollar (email/Google) or Coco Wallet; the rider never needs SOL.
+their plan only through Pollar (email/Google) or Coco Wallet; fares are prepaid in USDC.
 
 > The services run on the team's PC behind a Cloudflare tunnel; the Vercel page proxies `/psj/*` to it. If the page says
 > the backend is unreachable, the PC is restarting — ping us.
@@ -27,7 +30,7 @@ their plan only through Pollar (email/Google) or Coco Wallet; the rider never ne
 
 ```
 Rider phone (Next.js on Vercel)                         Driver phone: /chofer/14
-   │ scan QR /pagar/14 → sign pay_fare (no SOL)              ▲ SSE card + vibration (poll /today every 4 s as backstop)
+   │ scan QR /pagar/14 → sign pay_fare (prepaid)             ▲ SSE card + vibration (poll /today every 4 s as backstop)
    ▼                                                          │
 relayer :8787 ── pays the network fee from an on-chain ──► Solana devnet ── FarePaid event ──► notifier :8791
                   gas pool (daily cap, simulated first)      Anchor program `pasaje`            (onLogs → SSE, Telegram,

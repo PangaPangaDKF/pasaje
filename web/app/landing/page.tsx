@@ -9,7 +9,7 @@ const GITHUB = "https://github.com/PangaPangaDKF/pasaje";
 const PROGRAM = "27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn";
 const TITLE = "Pasaje · paga el pasaje en 2 segundos";
 const DESCRIPTION =
-  "Escanea el QR de la unidad y paga con un toque, sin SOL. El chofer recibe una confirmación de Solana que una captura no puede imitar. Demo en Solana devnet.";
+  "Pasaje App elimina el efectivo y el lento Pago Móvil en autobuses: prepaga con Solana y paga por QR, incluso sin internet. Demo en Solana devnet.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
@@ -46,7 +46,7 @@ const STEPS = [
     pos: "50% 10%",
     alt: "Pantalla de Pasaje: ¡Pasaje pagado! Unidad 14, Petare–Chacao. Te quedan 24 pasajes",
     title: "Escanea y paga",
-    text: "Al subir, escaneas el QR impreso de la unidad y tocas pagar. No necesitas SOL: Pasaje paga la comisión de la red por ti.",
+    text: "Al subir, escaneas el QR impreso de la unidad y tocas pagar. Tus pasajes ya están pagados en USDC: no pagas nada más al subir.",
   },
   {
     img: "/landing/5-chofer.png",
@@ -87,12 +87,10 @@ export default function LandingPage() {
               Paga el pasaje en <span className={s.grad}>2&nbsp;segundos</span>.
             </h1>
             <p className={s.lead}>
-              Escaneas el QR de la unidad, pagas con un toque y <strong>0&nbsp;SOL</strong>, y el chofer recibe una
-              confirmación de Solana que una captura no puede imitar.
+              Pasaje App elimina el efectivo y el lento Pago Móvil en autobuses: prepaga con Solana y paga por QR, incluso sin internet.
             </p>
             <p className={s.en} lang="en">
-              Pay the bus fare in 2 seconds with zero SOL; the driver gets a Solana confirmation a screenshot can&apos;t
-              fake. Devnet demo.
+              Pasaje App removes cash and slow mobile transfers from buses: prepay on Solana and pay by QR, even offline. Devnet demo.
             </p>
             <div className={s.ctas}>
               <a className={`${s.btn} ${s.btnPrimary}`} href="/jueces">

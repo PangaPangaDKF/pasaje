@@ -39,7 +39,7 @@ export function ClaimCard({ owner, kind, cluster, onClaimed }: { owner: string |
       <button className="btn btn--pay btn--block" type="button" onClick={claim} disabled={busy}>
         {busy ? "Enviando tu kit…" : claimTitle(status)}
       </button>
-      <p className="muted small center">Red de prueba (devnet): estos USDC y SOL no tienen valor real.</p>
+      <p className="muted small center">Red de prueba (devnet): estos USDC no tienen valor real.</p>
     </section>
   );
 }

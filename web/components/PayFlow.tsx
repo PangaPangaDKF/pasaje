@@ -165,7 +165,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
           <button className="btn btn--pay btn--block" type="button" disabled={!unit || !unit.active || st.s === "working"} onClick={pay}>
             {st.s === "working" ? st.label : "Pagar 1 pasaje"}
           </button>
-          <p className="muted small center">Tú no pagas comisión (0 SOL). Firma con {signer.label}.</p>
+          <p className="muted small center">Tu pasaje ya está pagado: no pagas nada más. Firma con {signer.label}.</p>
           {st.s === "error" ? (
             <div className="note note--bad" role="alert">
               {st.msg} {st.needsPlan ? <Link href="/?comprar=1" className="link">Comprar plan →</Link> : null}

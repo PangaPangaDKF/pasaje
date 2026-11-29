@@ -10,7 +10,7 @@
 
 ```
 El chofer revisa el Pago Móvil a mano mientras maneja, y hay capturas falsas.
-Con Pasaje escaneas el QR, pagas en 2 segundos con 0 SOL y el chofer ve una confirmación de Solana que una captura no imita.
+Con Pasaje escaneas el QR, pagas en 2 segundos con pasajes ya pagados en USDC y el chofer ve una confirmación de Solana que una captura no imita.
 Demo en devnet 👇
 https://pasaje-sigma.vercel.app/landing
 ```
@@ -23,7 +23,7 @@ En Venezuela el pasaje urbano cuesta Bs. 230 desde noviembre, anclado a US$ 0,25
 Para el Dev3pack Solana Hackathon construimos Pasaje:
 
 1. El pasajero compra un plan de pasajes (con correo o Google vía Pollar, sin instalar nada) y siempre sabe cuántos le quedan.
-2. Al subir, escanea el QR de la unidad y paga con un toque. No necesita SOL: Pasaje paga la comisión de la red.
+2. Al subir, escanea el QR de la unidad y paga con un toque. Sus pasajes ya están pagados en USDC.
 3. En segundos, el teléfono del chofer muestra "Pasaje recibido · Unidad 14". Es una transacción confirmada en Solana: una captura no la puede imitar.
 
 ¿Sin datos? Se paga con un SMS firmado que el programa verifica, con un tope diario que el pasajero aprobó antes.
@@ -40,7 +40,7 @@ https://github.com/PangaPangaDKF/pasaje
 
 ```
 Bus drivers in Venezuela check mobile-bank transfers by hand while driving, and fake screenshots exist.
-Pasaje: scan the bus QR, pay in 2 seconds with zero SOL, and the driver gets a Solana confirmation a screenshot can't fake.
+Pasaje: scan the bus QR, pay in 2 seconds with fares prepaid in USDC, and the driver gets a Solana confirmation a screenshot can't fake.
 Devnet demo 👇
 https://pasaje-sigma.vercel.app/landing
 ```
