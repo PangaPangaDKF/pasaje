@@ -1,4 +1,4 @@
-// Offline-signature commands (OFFLINE_FIRMA_PARCIAL.md). Parsed on the RAW text, before parser.mjs normalises it
+// Offline-signature commands (docs/offline.md). Parsed on the RAW text, before parser.mjs normalises it
 // (normalising would uppercase the base58 signature and destroy it).
 //   PSJ <unidad> <k> <firma base58>   -> partial-signing fare (the rider's own Ed25519 signature, made offline)
 //   PSJ <unidad> D<k> <firma base58>  -> same, signed by the pass's SMS DELEGATE (device key an external wallet

@@ -70,8 +70,8 @@ Normalisation (`src/normalize.mjs`) folds accents, drops emoji, expands chat sho
 `buseta` → `unidad`, `sms` → `mensaje`), and snaps typos to the bot's vocabulary ("pasjes" → "pasajes",
 "qedan" → "quedan"). A protected list keeps real words like "salgo", "salió" and "puedo" unchanged.
 
-The knowledge base is in `kb/*.md`, one `## question` per entry. Its facts come only from `PROMPT_MAESTRO.md` and
-`OFFLINE_FIRMA_PARCIAL.md`. Edit the markdown to change an answer, and the next start picks it up.
+The knowledge base is in `kb/*.md`, one `## question` per entry. Its facts come only from the project README and
+`docs/offline.md`. Edit the markdown to change an answer, and the next start picks it up.
 
 ## Embed the widget (rider and driver pages)
 ```html

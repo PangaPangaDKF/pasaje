@@ -1,4 +1,4 @@
-// OFFLINE FARE (partial signing + durable nonce, OFFLINE_FIRMA_PARCIAL.md) — the PHONE side.
+// OFFLINE FARE (partial signing + durable nonce, docs/offline.md) — the PHONE side.
 // Source of truth: api/src/offline-builder.mjs. This file must produce BYTE-IDENTICAL messages, SMS bodies and QR
 // payloads for the same inputs (tests/offline-parity.test.mjs imports both and compares the bytes).
 //

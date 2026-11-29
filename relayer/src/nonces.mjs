@@ -1,4 +1,4 @@
-// Durable-nonce slots for OFFLINE fares (OFFLINE_FIRMA_PARCIAL.md): the relayer creates K nonce accounts per rider with
+// Durable-nonce slots for OFFLINE fares (docs/offline.md): the relayer creates K nonce accounts per rider with
 // itself as nonce authority, pays their rent, and remembers nonce -> rider. validate.mjs accepts AdvanceNonceAccount
 // only on these accounts, only before exactly one pay_fare signed by that rider.
 // Store: JSON file (NONCE_STORE, mode 600) or memory. Nonce keypairs are throwaway (only needed to create the account).

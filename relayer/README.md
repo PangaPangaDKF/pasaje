@@ -84,7 +84,7 @@ The relayer's only asset is its SOL. Every rule below exists so that a request c
 **Will not do:** pay rent for any account (first token account, deposit order, allowance → those flows stay self-paid
 in the app), move its own SOL, sign anything but the fee-payer slot, or accept a tx it cannot fully see.
 
-### Cross-vendor security review (agy, `revisiones/agy-relayer.md`) → fix → test
+### Independent security review → fix → test
 
 Each test was written first and seen failing on the old code (red), then passing after the fix.
 `V:` = `tests/validate.test.mjs` (offline), `R:` = `tests/relayer.test.mjs` (LiteSVM).

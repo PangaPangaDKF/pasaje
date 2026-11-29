@@ -90,4 +90,8 @@ x402, plus a browser test of the judges' path (`tests-ui/`) and a secret census 
 ## Security notes
 
 Devnet only. The relayer only signs transactions it has simulated and that call our program; per-wallet and daily caps
-apply. Review findings and their status: [`OFFLINE_SECURITY.md`](OFFLINE_SECURITY.md).
+apply. Review findings and their status: [`docs/security.md`](docs/security.md).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

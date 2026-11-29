@@ -1,4 +1,4 @@
-// Offline fare (OFFLINE_FIRMA_PARCIAL.md): the app's TS builder must produce the SAME bytes as the server builder
+// Offline fare (docs/offline.md): the app's TS builder must produce the SAME bytes as the server builder
 // (api/src/offline-builder.mjs), or the rider's signature made with no internet would never verify on the server.
 //   1. golden vector written by the server builder (always runs)
 //   2. live comparison with the server builder on random keys (runs when an api/node_modules is found)

@@ -1,4 +1,4 @@
-// OFFLINE fare builder — TypeScript port of api/src/offline-builder.mjs (OFFLINE_FIRMA_PARCIAL.md).
+// OFFLINE fare builder — TypeScript port of api/src/offline-builder.mjs (docs/offline.md).
 // The phone and the server must build the SAME message bytes from the same inputs, so the rider's Ed25519 signature
 // (made with no internet) verifies on the server, which rebuilds the message from ITS stored nonce value.
 // The server compiles with @solana/web3.js `TransactionMessage.compileToV0Message()`; @solana/kit orders accounts

@@ -1,5 +1,5 @@
 // OFFLINE fare builder — ISOMORPHIC (Node + browser): the phone and the server build the SAME message bytes from the
-// same inputs, so the rider's Ed25519 signature (made offline) verifies on the server (OFFLINE_FIRMA_PARCIAL.md).
+// same inputs, so the rider's Ed25519 signature (made offline) verifies on the server (docs/offline.md).
 // Imports only @solana/web3.js and @noble/* (no node: modules, no Buffer requirement), so the web lane can import it.
 //
 // Message (v0): fee payer = relayer (fixed BEFORE signing), recentBlockhash = the durable nonce value,

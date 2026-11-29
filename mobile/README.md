@@ -41,7 +41,7 @@ npx solana-mobile@latest device install fakewallet       # an MWA wallet to conn
 npm run android                                          # expo run:android (dev build)
 ```
 
-Backend for the demo: the local stack from `INTEGRACION.md` (`KEEP=1 scripts/local-demo.sh`: API :8790, notifier :8791,
+Backend for the demo: the local stack (`KEEP=1 scripts/local-demo.sh`: API :8790, notifier :8791,
 relayer, SMS gateway, local validator). With no env vars the app talks to the **machine that runs Metro** (the dev-server
 host, e.g. `http://192.168.1.20:8790`), or `10.0.2.2` (the emulator's alias for the PC). Override at build time:
 

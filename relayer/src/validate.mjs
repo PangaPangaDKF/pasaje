@@ -32,7 +32,7 @@ export const DEFAULT_RULES = Object.freeze({
   // Durable-nonce accounts this relayer created and is the authority of: Map(nonce base58 -> rider base58).
   // AdvanceNonceAccount is accepted ONLY as instruction 0, ONLY on one of these, ONLY before exactly one pay_fare
   // signed by that same rider, or one sms_pay_fare on that rider's pass signed by one key (its SMS delegate, checked
-  // on-chain) (offline fares, OFFLINE_FIRMA_PARCIAL.md). Empty = offline fares disabled.
+  // on-chain) (offline fares, docs/offline.md). Empty = offline fares disabled.
   nonceOwners: new Map(),
 });
 

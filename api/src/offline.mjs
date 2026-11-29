@@ -1,9 +1,9 @@
-// OFFLINE coordinator (OFFLINE_FIRMA_PARCIAL.md): durable-nonce slots per rider + redeem of an offline-signed fare.
+// OFFLINE coordinator (docs/offline.md): durable-nonce slots per rider + redeem of an offline-signed fare.
 // The SAME redeem() serves (a) the SMS gateway command "PSJ <unidad> <k> <firma>" and (b) the signed QR the DRIVER's
 // page scans and relays. Neither the driver nor the SMS provider can forge a fare: the rider's Ed25519 signature must
 // verify against the message the server rebuilds from the LIVE nonce value; any other bytes are refused.
 //
-// Hardening (revisiones/agy-offline.md, triage in OFFLINE_SECURITY.md):
+// Hardening (revisiones/agy-offline.md, triage in docs/security.md):
 // - setup needs the rider's signed challenge (or the internal relayer token), is single-flight per owner and rate-limited;
 // - GET slots is read-only (no state, no disk);
 // - redeem: one in-flight redeem per (owner, k); idempotency key = (owner, k, rider signature); the record is written
