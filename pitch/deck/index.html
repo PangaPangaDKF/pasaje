@@ -152,8 +152,8 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
   <div class="kicker">La solución</div>
   <h2>Un saldo de pasajes en tu teléfono</h2>
   <div class="grid g3">
-    <div class="card"><div class="num">1</div><h3>Compra tu plan</h3><p>Con dólar digital o con bolívares. La app siempre dice: <b>"te quedan 25 pasajes"</b>.</p></div>
-    <div class="card"><div class="num">2</div><h3>Escanea y paga</h3><p>QR impreso de la unidad → un toque → <b>"te quedan 24"</b>. Sin tener SOL: Pasaje paga la comisión.</p></div>
+    <div class="card"><div class="num">1</div><h3>Compra tu plan</h3><p>En USDC, entrando con correo o Google (Pollar) o con Coco Wallet. La app siempre dice: <b>"te quedan 25 pasajes"</b>.</p></div>
+    <div class="card"><div class="num">2</div><h3>Escanea y paga</h3><p>QR impreso de la unidad → un toque → <b>"te quedan 24"</b>. Tu pasaje ya está pagado: no pagas nada más.</p></div>
     <div class="card" style="border-color:var(--verde);background:var(--verde-soft)"><div class="num" style="background:var(--verde)">3</div><h3>El chofer lo ve al instante</h3><p>Tarjeta verde + vibración: <b>"Pasaje recibido · Unidad 14"</b>. Confirmado en Solana, no un capture.</p></div>
   </div>
   <p class="foot muted">Funciona en el navegador del teléfono (Android domina: 94 % del tráfico web móvil, oct-2026 · <span class="src">gs.statcounter.com/os-market-share/mobile/venezuela</span>)</p>
@@ -164,21 +164,21 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
   <div class="kicker">El flujo del MVP (devnet)</div>
   <h2>Comprar → pagar → aviso al chofer</h2>
   <div class="grid g3">
-    <div><div class="shot">&lt;&lt;captura&gt;&gt;<br>Plan comprado<br>"Te quedan 25"</div><p class="shot-cap">1 · Pasajero compra el plan</p></div>
-    <div><div class="shot">&lt;&lt;captura&gt;&gt;<br>QR Unidad 14<br>"Pagar 1 pasaje"</div><p class="shot-cap">2 · Escanea y paga · 0 SOL</p></div>
-    <div><div class="shot" style="border-color:var(--verde);color:var(--verde);background:var(--verde-soft)">&lt;&lt;captura&gt;&gt;<br>"Pasaje recibido<br>Unidad 14 · hace 2 s"</div><p class="shot-cap">3 · El chofer lo ve en segundos</p></div>
+    <div><img class="shot" style="padding:0;object-fit:cover" src="img/pagar.png" alt="Vas a pagar · Unidad 14 · Tienes 25 pasajes"><p class="shot-cap">1 · Escanea el QR y toca Pagar</p></div>
+    <div><img class="shot" style="padding:0;object-fit:cover" src="img/pagado.png" alt="¡Pasaje pagado! Te quedan 24 pasajes"><p class="shot-cap">2 · Pagado: te quedan 24</p></div>
+    <div><img class="shot" style="padding:0;object-fit:cover;border-color:var(--verde)" src="img/aviso.png" alt="Notificación Pasaje recibido · Unidad 14"><p class="shot-cap">3 · Al chofer le llega el aviso (~1 s)</p></div>
   </div>
-  <p class="foot small">Transacción real en el explorador: &lt;&lt;link explorer devnet&gt;&gt; · Programa: &lt;&lt;PROGRAM_ID&gt;&gt;</p>
+  <p class="foot small">Capturas reales de la app pública (devnet) · Programa: <a href="https://explorer.solana.com/address/27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn?cluster=devnet">27kAs8Sq…dTHn</a></p>
 </section>
 
 <!-- 5 · Cómo funciona -->
 <section class="slide" data-title="Cómo funciona">
   <div class="kicker">Cómo funciona</div>
-  <h2>Un programa propio en Solana, sin SOL para el pasajero</h2>
+  <h2>Un programa propio en Solana, pasajes ya pagados en USDC</h2>
   <div class="rails"><span class="small"><b>Rieles para comprar el plan</b> (diseño; en la demo solo el que funcione):</span>
-    <span class="rail">Wallet Solana</span><span class="rail">Coco Wallet</span><span class="rail">Bolívares (Pago Móvil → proveedor local)</span><span class="rail">Pollar</span></div>
+    <span class="rail">Pollar (correo / Google)</span><span class="rail">Coco Wallet</span><span class="rail">Bolívares (próximamente)</span></div>
   <div class="arch">
-    <div class="box"><h3>Pasajero</h3><p>Web en el teléfono. Firma el pago. Tiene 0 SOL.</p></div>
+    <div class="box"><h3>Pasajero</h3><p>Web en el teléfono. Firma el pago con sus pasajes en USDC.</p></div>
     <div class="arrow">→</div>
     <div class="box"><h3>Relayer</h3><p>Paga la comisión (fee payer) desde un gas pool con topes diarios.</p></div>
     <div class="arrow">→</div>
@@ -188,7 +188,7 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
     <div class="arrow">→</div>
     <div class="box v"><h3>Chofer</h3><p>Tarjeta verde + vibración + enlace al explorador.</p></div>
   </div>
-  <p class="foot small">Código reutilizado y ya revisado de Pago Local: relayer endurecido (0 SOL probado en devnet), gas pool, tasa BCV en la cadena, vales firmados sin internet.</p>
+  <p class="foot small">Código reutilizado y ya revisado de Pago Local: relayer endurecido (probado en devnet), gas pool, tasa BCV en la cadena, vales firmados sin internet.</p>
 </section>
 
 <!-- 6 · Por qué Solana -->
@@ -196,8 +196,8 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
   <div class="kicker">Por qué Solana</div>
   <h2>Un pasaje de 25 centavos necesita una red así</h2>
   <div class="grid g2">
-    <div class="card"><h3>Comisión mínima, y la pagamos nosotros</h3><p>5.000 lamports por firma. El pasajero nunca compra SOL.</p><p class="src">solana.com/docs/core/fees/fee-structure</p></div>
-    <div class="card"><h3>Confirmación en segundos</h3><p>El chofer necesita saberlo antes de arrancar. Medido en la demo: &lt;&lt;segundos medidos&gt;&gt;.</p></div>
+    <div class="card"><h3>Comisión mínima, y la pagamos nosotros</h3><p>Una fracción de centavo por pago, y la paga Pasaje: el pasajero solo usa USDC.</p><p class="src">solana.com/docs/core/fees/fee-structure</p></div>
+    <div class="card"><h3>Confirmación en segundos</h3><p>El chofer necesita saberlo antes de arrancar. Medido en la app pública: el aviso llega ~1 s después del pago.</p></div>
     <div class="card"><h3>Prueba pública</h3><p>Cada pasaje es una transacción con enlace al explorador. Un capture se edita; una firma en la cadena, no.</p></div>
     <div class="card"><h3>Coco firma, Solana verifica</h3><p>Los precompilados Ed25519 y secp256k1 comprueban firmas dentro del programa: vales sin internet y pagos desde Coco Wallet (EVM).</p></div>
   </div>
@@ -233,7 +233,7 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
     <div class="card">
       <h3>El mercado ya va al QR</h3>
       <p class="small" style="font-size:18px;line-height:1.45">Movi by Bancamiga (QR, Gran Caracas) · Banco de Venezuela + 3 sindicatos (NFC, anunciado) · app del IFE (tren).</p>
-      <p style="margin-top:12px;font-size:20px"><b>Lo que nadie cubre:</b> un saldo de pasajes en dólar digital <i>o</i> bolívares, sin SOL, con una prueba que el chofer puede creer.</p>
+      <p style="margin-top:12px;font-size:20px"><b>Lo que nadie cubre:</b> un saldo de pasajes ya pagados en USDC, con una prueba que el chofer puede creer.</p>
       <p class="src" style="margin-top:10px">Fuentes: pitch/FUENTES.md</p>
     </div>
   </div>
@@ -244,7 +244,7 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
   <div class="kicker">Hoja de ruta</div>
   <h2>Primero que funcione. Después, que llegue a todos.</h2>
   <div class="road">
-    <div class="stop now"><div class="dot"></div><div><h3>MVP <span class="tag verde">hoy</span></h3><p>Plan · QR · 0 SOL · aviso al chofer</p></div></div>
+    <div class="stop now"><div class="dot"></div><div><h3>MVP <span class="tag verde">hoy</span></h3><p>Plan en USDC · pago por QR · aviso al chofer</p></div></div>
     <div class="stop"><div class="dot"></div><div><h3>SMS sin internet</h3><p>PIN + código de un solo uso + tope aprobado</p></div></div>
     <div class="stop"><div class="dot"></div><div><h3>Coco Wallet</h3><p>Coco firma, Solana verifica</p></div></div>
     <div class="stop"><div class="dot"></div><div><h3>Coros de lucha</h3><p>Pasajes regalados, con tope semanal</p></div></div>
@@ -260,19 +260,18 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
   <div class="grid g2">
     <div class="card">
       <h3>Equipo</h3>
-      <p>&lt;&lt;nombre del fundador&gt;&gt; — producto y negocio. Ya tiene un bot de pedidos <b>en producción con clientes reales</b> y <b>Pago Local</b> (Anchor en devnet + app Android), reutilizados aquí.</p>
-      <p class="muted" style="margin-top:10px">&lt;&lt;otros miembros&gt;&gt;</p>
+      <p>PangaPangaDKF — producto y negocio. Ya tiene un bot de pedidos <b>en producción con clientes reales</b> y <b>Pago Local</b> (Anchor en devnet + app Android), reutilizados aquí.</p>
     </div>
     <div class="card" style="border-color:var(--terra)">
       <h3>Lo que pedimos</h3>
       <ul class="clean">
         <li>Su voto en Main.</li>
-        <li>&lt;&lt;pedido: presentación con una cooperativa piloto&gt;&gt;</li>
-        <li>&lt;&lt;mentoría de pagos en Solana / cupo del acelerador&gt;&gt;</li>
+        <li>Presentación con una cooperativa de transporte para un piloto.</li>
+        <li>Mentoría en pagos sobre Solana.</li>
       </ul>
     </div>
   </div>
-  <p class="foot"><b style="font-size:28px">Pasaje:</b> <span style="font-size:24px">el pasajero paga en 2 segundos y el chofer cobra seguro.</span> <span class="small">· &lt;&lt;REPO&gt;&gt; · &lt;&lt;LIVE_DEMO&gt;&gt;</span></p>
+  <p class="foot"><b style="font-size:28px">Pasaje:</b> <span style="font-size:24px">el pasajero paga en 2 segundos y el chofer cobra seguro.</span> <span class="small">· <a href="https://github.com/PangaPangaDKF/pasaje">github.com/PangaPangaDKF/pasaje</a> · <a href="https://pasaje-sigma.vercel.app">pasaje-sigma.vercel.app</a></span></p>
 </section>
 
 </div></div>
