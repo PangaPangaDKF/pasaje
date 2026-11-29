@@ -67,7 +67,7 @@ phone screen, distorted hands, extra fingers, cartoon, 3D render, slow motion ar
 | 2A | 0:25–0:31 | IA | Al día siguiente: Valentina sube y acerca el teléfono al QR de la puerta | — | "Con Pasaje, tus pasajes ya están pagados en USDC." |
 | 2B | 0:31–0:43 | **Captura real** | Teléfono al centro, estilo Coco: PASO 1 escanea el QR · PASO 2 toca Pagar · PASO 3 ¡Pasaje pagado! | Etiquetas "PASO N DE 4" | "Escaneas el QR de la unidad, tocas pagar, y listo." |
 | 2C | 0:43–0:49 | IA | El teléfono del chofer brilla verde, él sonríe; la gente sube en fila sin parar | — | "El chofer lo ve al instante." |
-| 2D | 0:49–0:55 | **Captura real** | Pantalla del chofer: "Pasaje recibido · Unidad 14" + línea "Sin internet: paga por SMS" | "PASO 4 DE 4 · El chofer lo ve" | "Sin efectivo, sin capturas, sin cola. Y sin internet, por SMS." |
+| 2D | 0:49–0:55 | **Captura real** ★ | **LA NOTIFICACIÓN (dueño 2026-11-29: "es muy importante mostrar eso")**: pantalla del chofer con "Avisos activos" → baja el banner del sistema **"Pasaje recibido — Unidad 14 · 1 pasaje · 0,20 USDC · pasajero …"** con el doble pitido de la app (880 → 1320 Hz) y el teléfono vibra (sacudida corta del marco) → la tarjeta verde "Pasaje recibido · hace 1 s · verificado en Solana" brilla | "PASO 4 DE 4 · Al chofer le llega el aviso" | "Y al chofer le llega el aviso al instante, verificado en Solana. Sin efectivo, sin capturas, sin cola." |
 | F | 0:55–1:00 | IA + gráfico | El autobús arranca por la avenida soleada → tarjeta final | Logo + frase oficial + pasaje-sigma.vercel.app + "Hecho en Solana" | "Pasaje App: prepaga con Solana y paga por QR, incluso sin internet." |
 
 Voz medida a ~2,5 palabras por segundo (cabe en cada tramo).
@@ -134,6 +134,17 @@ the background; the bus stop behind it is empty and calm. Golden morning light. 
 
 ---
 
+## La notificación (momento central, dueño 2026-11-29)
+- Lo que hace la app de verdad al llegar un pago (TRACED `web/components/DriverPanel.tsx` announce): tarjeta verde que
+  brilla 4 s, vibración [200, 80, 200] ms, doble pitido 880 Hz → 1320 Hz, y notificación del sistema con título
+  "Pasaje recibido" y cuerpo "Unidad 14 · 1 pasaje · 0,20 USDC · pasajero <alias>" (`lib/fare-event.ts`).
+- Grabado real (PROVEN 2026-11-29, `tools/ui-video.mjs`): "Activar avisos" → "Avisos activos: sonido y vibración +
+  notificaciones" → tarjeta "Pasaje recibido · hace 1 s" ~1 s después del "¡Pasaje pagado!" del pasajero.
+- El banner del sistema operativo no se puede grabar en un navegador automático: se reconstruye en edición con el
+  texto EXACTO que manda la app y el mismo pitido. Mejor aún si el dueño graba la pantalla de su teléfono Android
+  con /chofer/14 y avisos activos mientras alguien paga: ese banner real reemplaza al reconstruido.
+- Pantalla dividida 50/50 un segundo: pasajero "¡Pasaje pagado!" a la izquierda, chofer recibiendo a la derecha.
+
 ## Capturas reales (2B y 2D) — las graba el cerebro
 - Navegador automático en tamaño de teléfono sobre la página pública, grabando video: `/pagar/14` → escanear (QR de la
   unidad 14) → tocar **Pagar** → **¡Pasaje pagado!**; y `/chofer/14` recibiendo la tarjeta nueva.
@@ -141,6 +152,10 @@ the background; the bus stop behind it is empty and calm. Golden morning light. 
   zoom suave al botón que se toca.
 - El inicio de sesión con Pollar (correo/Google) usa la cuenta real del dueño: si se quiere mostrar, se graba con su
   teléfono (grabación de pantalla) y se inserta antes de 2B.
+
+## Mezcla (idea tomada de claude-animated-shorts, sin copiar código)
+- La música baja sola cuando habla el narrador (ffmpeg `sidechaincompress`) y el volumen final queda fijo (`loudnorm`
+  a −14 LUFS, pico ≤ −1 dBTP). Acercamiento lento constante en cada pantalla "PASO" (nada de toma quieta).
 
 ## Música (ElevenLabs Music)
 - 0:00–0:22 (sátira): "comedic tense staccato tuba and pizzicato strings, slightly chaotic, 100 bpm, no vocals".
