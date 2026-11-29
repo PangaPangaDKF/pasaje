@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pasaje · Pitch</title>
+<meta name="description" content="Pasaje: paga el pasaje con un QR en 2 segundos y el chofer recibe un aviso verificado en Solana. Prototipo en devnet.">
+<style>
+:root{
+  --bg:#efe6d6; --paper:#fbf6ec; --ink:#2b2118; --muted:#6f5f4f; --line:#e2d5bf;
+  --terra:#b8502a; --terra-soft:#f4dfd3; --verde:#1e7d47; --verde-soft:#dcefe2;
+  --sol:#e9a62c; --sol-soft:#fbeccd; --azul:#2f5d7c;
+  --font:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);overflow:hidden;-webkit-text-size-adjust:100%}
+#viewport{position:fixed;left:0;right:0;top:0;bottom:56px;display:flex;align-items:center;justify-content:center}
+#stage{width:1280px;height:720px;position:relative;transform-origin:center center;flex:none}
+.slide{position:absolute;inset:0;background:var(--paper);border-radius:18px;box-shadow:0 10px 40px rgba(60,40,20,.18);
+  padding:56px 72px 64px;display:none;flex-direction:column;overflow:hidden}
+.slide.on{display:flex}
+.slide::after{content:"";position:absolute;left:0;right:0;bottom:0;height:10px;
+  background:repeating-linear-gradient(90deg,var(--sol) 0 60px,var(--terra) 60px 120px,var(--verde) 120px 180px)}
+.kicker{font-size:18px;letter-spacing:.14em;text-transform:uppercase;color:var(--terra);font-weight:700;margin-bottom:10px}
+h1{font-size:96px;line-height:1;letter-spacing:-.02em}
+h2{font-size:48px;line-height:1.1;letter-spacing:-.01em;margin-bottom:28px}
+h3{font-size:26px;margin-bottom:8px}
+p,li{font-size:24px;line-height:1.4}
+.muted{color:var(--muted)}
+.small{font-size:15px;line-height:1.35;color:var(--muted)}
+.src{font-size:13px;color:var(--muted);word-break:break-all}
+.tag{display:inline-block;font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  padding:4px 10px;border-radius:999px;background:var(--sol-soft);color:#7a5200;vertical-align:middle}
+.tag.verde{background:var(--verde-soft);color:var(--verde)}
+.grid{display:grid;gap:24px}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px 24px}
+.big{font-size:56px;font-weight:800;color:var(--terra);line-height:1;margin-bottom:10px}
+.num{display:inline-flex;width:44px;height:44px;border-radius:50%;background:var(--terra);color:#fff;font-weight:800;
+  font-size:22px;align-items:center;justify-content:center;margin-bottom:12px}
+ul.clean{list-style:none}
+ul.clean li{padding-left:30px;position:relative;margin:10px 0}
+ul.clean li::before{content:"";position:absolute;left:4px;top:13px;width:12px;height:12px;border-radius:3px;background:var(--sol)}
+/* slide 1 */
+.hero{display:grid;grid-template-columns:1.3fr 1fr;gap:40px;align-items:center;flex:1}
+.hero .lead{font-size:34px;line-height:1.3;margin-top:22px}
+.hero .scene{margin-top:26px;font-size:22px;color:var(--muted);border-left:5px solid var(--sol);padding-left:16px;font-style:italic}
+.phone{width:290px;height:560px;margin:0 auto;border-radius:38px;background:#1d1712;padding:14px;box-shadow:0 18px 40px rgba(0,0,0,.25)}
+.screen{width:100%;height:100%;border-radius:28px;background:#f6f1e7;padding:22px 16px;display:flex;flex-direction:column;gap:14px}
+.screen .top{font-size:14px;color:var(--muted);text-align:center}
+.alert{background:var(--verde);color:#fff;border-radius:18px;padding:20px 18px;box-shadow:0 8px 20px rgba(30,125,71,.35)}
+.alert b{display:block;font-size:26px;margin-bottom:6px}
+.alert span{font-size:17px;opacity:.95}
+.row{background:#fff;border-radius:12px;padding:12px 14px;font-size:15px;display:flex;justify-content:space-between;border:1px solid var(--line)}
+/* demo placeholders */
+.shot{aspect-ratio:9/16;max-height:420px;margin:0 auto;width:100%;max-width:236px;border:3px dashed var(--terra);border-radius:22px;
+  display:flex;align-items:center;justify-content:center;text-align:center;color:var(--terra);font-weight:700;font-size:20px;background:var(--terra-soft);padding:12px}
+.shot-cap{text-align:center;margin-top:14px;font-size:20px}
+/* architecture */
+.arch{display:flex;align-items:stretch;gap:0;margin-top:6px}
+.box{flex:1;background:#fff;border:2px solid var(--line);border-radius:14px;padding:16px 16px;text-align:center}
+.box h3{font-size:21px}.box p{font-size:16px;line-height:1.35;color:var(--muted)}
+.box.k{border-color:var(--terra)}.box.v{border-color:var(--verde);background:var(--verde-soft)}
+.arrow{width:46px;display:flex;align-items:center;justify-content:center;font-size:30px;color:var(--terra);flex:none}
+.rails{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:18px;align-items:center}
+.rail{background:var(--sol-soft);border-radius:999px;padding:6px 14px;font-size:16px}
+/* table */
+table{border-collapse:collapse;width:100%;font-size:19px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+/* roadmap */
+.road{display:flex;gap:0;align-items:flex-start;margin-top:30px;position:relative}
+.road::before{content:"";position:absolute;left:4%;right:4%;top:22px;height:6px;background:var(--line);border-radius:3px}
+.stop{flex:1;text-align:center;position:relative;padding:0 8px}
+.dot{width:50px;height:50px;border-radius:50%;margin:0 auto 14px;background:#fff;border:6px solid var(--line);position:relative}
+.stop.now .dot{border-color:var(--verde);background:var(--verde-soft)}
+.stop .dot{border-color:var(--sol)}
+.stop h3{font-size:22px}.stop p{font-size:17px;color:var(--muted)}
+.foot{margin-top:auto;padding-top:14px}
+/* nav */
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:10px;align-items:center;padding:8px;
+  font:14px var(--font);color:var(--muted);pointer-events:none}
+#bar button{pointer-events:auto;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:999px;
+  width:40px;height:40px;font-size:18px;cursor:pointer}
+#bar button:focus-visible{outline:3px solid var(--terra);outline-offset:2px}
+#count{background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+@media print{#bar{display:none}}
+/* phone portrait: free flowing slides, readable text */
+@media (max-aspect-ratio: 1/1){
+  body{overflow:auto}
+  #bar{background:rgba(239,230,214,.96);border-top:1px solid var(--line)}
+  #viewport{position:static;display:block;padding:12px 16px 72px}
+  #stage{width:100%;height:auto;transform:none!important}
+  .slide{position:relative;inset:auto;padding:28px 20px 40px;min-height:calc(100vh - 96px)}
+  h1{font-size:56px} h2{font-size:30px;margin-bottom:18px} h3{font-size:20px}
+  p,li{font-size:17px} .big{font-size:38px} .kicker{font-size:13px}
+  .hero{grid-template-columns:1fr;gap:24px} .hero .lead{font-size:22px} .hero .scene{font-size:16px}
+  .phone{width:220px;height:420px}
+  .g2,.g3,.g4{grid-template-columns:1fr}
+  .arch{flex-direction:column}.arrow{width:auto;height:30px;transform:rotate(90deg)}
+  .road{flex-direction:column;gap:14px}.road::before{display:none}
+  .stop{text-align:left;display:flex;gap:14px;align-items:flex-start}.dot{margin:0;flex:none;width:36px;height:36px}
+  table{font-size:14px} th,td{padding:7px 6px}
+  .shot{max-height:300px;max-width:170px}
+}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+
+<!-- 1 · Portada / gancho -->
+<section class="slide" data-title="Pasaje">
+  <div class="hero">
+    <div>
+      <div class="kicker">Dev3pack Solana University Hackathon · 2026</div>
+      <h1>Pasaje</h1>
+      <p class="lead">El pasajero paga en <b>2 segundos</b>.<br>El chofer <b>cobra seguro</b>.</p>
+      <p class="scene">7:00 a.m., Petare. El chofer frena en el semáforo y revisa el teléfono: ¿de verdad le llegó el Pago Móvil del que acaba de subir? ¿O era un capture falso?</p>
+      <p class="small" style="margin-top:22px">Prototipo en Solana devnet · sin dinero real</p>
+    </div>
+    <div class="phone" aria-label="Pantalla del chofer con un pasaje recibido">
+      <div class="screen">
+        <div class="top">Unidad 14 · Petare–Chacao</div>
+        <div class="alert"><b>Pasaje recibido</b><span>Unidad 14 · hace 2 s</span></div>
+        <div class="row"><span>Hoy</span><b>1 pasaje</b></div>
+        <div class="row"><span>Verificado en</span><b>Solana</b></div>
+        <div class="row"><span>Revisión a mano</span><b>0</b></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2 · Problema -->
+<section class="slide" data-title="Problema">
+  <div class="kicker">El problema</div>
+  <h2>Cobrar el pasaje en digital obliga al chofer a verificar manejando</h2>
+  <div class="grid g3">
+    <div class="card"><div class="big">Bs. 230</div><p>Pasaje urbano desde el 1-nov-2026, anclado a US$&nbsp;0,25. <b>Cambia cada mes.</b></p>
+      <p class="src">eldiario.com/2026/10/31/aumento-pasaje-urbano-noviembre</p></div>
+    <div class="card"><div class="big">63 %</div><p>de las operaciones comerciales pasan por Pago Móvil (Cavecom-e). El chofer lo revisa <b>a mano</b>.</p>
+      <p class="src">criptonoticias.com/comunidad/adopcion/pagomovil-63-operaciones-venezuela-compite-usdt</p></div>
+    <div class="card"><div class="big">+Bs. 20</div><p>de recargo por pagar con Pago Móvil en Maturín: "a veces la gente no paga".</p>
+      <p class="src">eldiario.com/2026/09/10/cobro-adicional-transporte-maturin</p></div>
+  </div>
+  <p class="foot muted">Y la estafa del <b>capture falso</b> de Pago Móvil ya llega a la policía (Zulia, oct-2026).
+    <span class="src">prensamercosur.org/2026/10/17/detenido-en-zulia-por-estafar-a-comercios-con-pagos-moviles-falsos</span></p>
+</section>
+
+<!-- 3 · Solución -->
+<section class="slide" data-title="Solución">
+  <div class="kicker">La solución</div>
+  <h2>Un saldo de pasajes en tu teléfono</h2>
+  <div class="grid g3">
+    <div class="card"><div class="num">1</div><h3>Compra tu plan</h3><p>En USDC, entrando con correo o Google (Pollar) o con Coco Wallet. La app siempre dice: <b>"te quedan 25 pasajes"</b>.</p></div>
+    <div class="card"><div class="num">2</div><h3>Escanea y paga</h3><p>QR impreso de la unidad → un toque → <b>"te quedan 24"</b>. Tu pasaje ya está pagado: no pagas nada más.</p></div>
+    <div class="card" style="border-color:var(--verde);background:var(--verde-soft)"><div class="num" style="background:var(--verde)">3</div><h3>El chofer lo ve al instante</h3><p>Tarjeta verde + vibración: <b>"Pasaje recibido · Unidad 14"</b>. Confirmado en Solana, no un capture.</p></div>
+  </div>
+  <p class="foot muted">Funciona en el navegador del teléfono (Android domina: 94 % del tráfico web móvil, oct-2026 · <span class="src">gs.statcounter.com/os-market-share/mobile/venezuela</span>)</p>
+</section>
+
+<!-- 4 · Demo -->
+<section class="slide" data-title="Demo">
+  <div class="kicker">El flujo del MVP (devnet)</div>
+  <h2>Comprar → pagar → aviso al chofer</h2>
+  <div class="grid g3">
+    <div><img class="shot" style="padding:0;object-fit:cover" src="img/pagar.png" alt="Vas a pagar · Unidad 14 · Tienes 25 pasajes"><p class="shot-cap">1 · Escanea el QR y toca Pagar</p></div>
+    <div><img class="shot" style="padding:0;object-fit:cover" src="img/pagado.png" alt="¡Pasaje pagado! Te quedan 24 pasajes"><p class="shot-cap">2 · Pagado: te quedan 24</p></div>
+    <div><img class="shot" style="padding:0;object-fit:cover;border-color:var(--verde)" src="img/aviso.png" alt="Notificación Pasaje recibido · Unidad 14"><p class="shot-cap">3 · Al chofer le llega el aviso (~1 s)</p></div>
+  </div>
+  <p class="foot small">Capturas reales de la app pública (devnet) · Programa: <a href="https://explorer.solana.com/address/27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn?cluster=devnet">27kAs8Sq…dTHn</a></p>
+</section>
+
+<!-- 5 · Cómo funciona -->
+<section class="slide" data-title="Cómo funciona">
+  <div class="kicker">Cómo funciona</div>
+  <h2>Un programa propio en Solana, pasajes ya pagados en USDC</h2>
+  <div class="rails"><span class="small"><b>Rieles para comprar el plan</b> (diseño; en la demo solo el que funcione):</span>
+    <span class="rail">Pollar (correo / Google)</span><span class="rail">Coco Wallet</span><span class="rail">Bolívares (próximamente)</span></div>
+  <div class="arch">
+    <div class="box"><h3>Pasajero</h3><p>Web en el teléfono. Firma el pago con sus pasajes en USDC.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>Relayer</h3><p>Paga la comisión (fee payer) desde un gas pool con topes diarios.</p></div>
+    <div class="arrow">→</div>
+    <div class="box k"><h3>Programa <code>pasaje</code></h3><p>Rust/Anchor en devnet. FarePass (saldo), <code>pay_fare</code>, evento <code>FarePaid</code>.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>Notificador</h3><p>Escucha los eventos del programa y empuja el aviso (SSE).</p></div>
+    <div class="arrow">→</div>
+    <div class="box v"><h3>Chofer</h3><p>Tarjeta verde + vibración + enlace al explorador.</p></div>
+  </div>
+  <p class="foot small">Código reutilizado y ya revisado de Pago Local: relayer endurecido (probado en devnet), gas pool, tasa BCV en la cadena, vales firmados sin internet.</p>
+</section>
+
+<!-- 6 · Por qué Solana -->
+<section class="slide" data-title="Por qué Solana">
+  <div class="kicker">Por qué Solana</div>
+  <h2>Un pasaje de 25 centavos necesita una red así</h2>
+  <div class="grid g2">
+    <div class="card"><h3>Comisión mínima, y la pagamos nosotros</h3><p>Una fracción de centavo por pago, y la paga Pasaje: el pasajero solo usa USDC.</p><p class="src">solana.com/docs/core/fees/fee-structure</p></div>
+    <div class="card"><h3>Confirmación en segundos</h3><p>El chofer necesita saberlo antes de arrancar. Medido en la app pública: el aviso llega ~1 s después del pago.</p></div>
+    <div class="card"><h3>Prueba pública</h3><p>Cada pasaje es una transacción con enlace al explorador. Un capture se edita; una firma en la cadena, no.</p></div>
+    <div class="card"><h3>Coco firma, Solana verifica</h3><p>Los precompilados Ed25519 y secp256k1 comprueban firmas dentro del programa: vales sin internet y pagos desde Coco Wallet (EVM).</p></div>
+  </div>
+</section>
+
+<!-- 7 · Modelo de negocio -->
+<section class="slide" data-title="Modelo de negocio">
+  <div class="kicker">Modelo de negocio <span class="tag">supuestos a validar</span></div>
+  <h2>Gratis para el chofer. Pequeño margen en el plan.</h2>
+  <table>
+    <tr><th>Fuente</th><th>Propuesta (supuesto)</th><th>Quién paga</th></tr>
+    <tr><td>Margen del plan</td><td>3 % sobre el valor del plan</td><td>Pasajero</td></tr>
+    <tr><td><code>fee_bps</code> por pasaje</td><td>0 en el piloto · 0,5 % opcional por cobro instantáneo a Pago Móvil</td><td>Chofer (si lo elige)</td></tr>
+    <tr><td>Panel de cooperativa / flota</td><td>US$ 3 por unidad al mes</td><td>Cooperativa</td></tr>
+    <tr><td>Recarga en bolívares</td><td>1 % (proveedor local + tasa BCV)</td><td>Pasajero</td></tr>
+  </table>
+  <p class="foot muted">Ejemplo ilustrativo (supuesto): 20 unidades, 1.000 pasajeros, 2 planes de US$ 6,25 al mes → ≈ <b>US$ 435/mes por ruta</b>. Los números reales salen del piloto.</p>
+</section>
+
+<!-- 8 · Go-to-market -->
+<section class="slide" data-title="Salida al mercado">
+  <div class="kicker">Salida al mercado</div>
+  <h2>Una ruta, una cooperativa, cuatro semanas</h2>
+  <div class="grid g2">
+    <div>
+      <ul class="clean">
+        <li><b>Chofer:</b> QR impreso + página que avisa. Gratis.</li>
+        <li><b>Pasajero:</b> plan de pasajes; bienvenida para los primeros 100 (supuesto).</li>
+        <li><b>Medimos:</b> pasajes pagados, segundos hasta el aviso, "no me llegó", recargos eliminados.</li>
+        <li><b>Luego:</b> segunda ruta y panel para la cooperativa.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>El mercado ya va al QR</h3>
+      <p class="small" style="font-size:18px;line-height:1.45">Movi by Bancamiga (QR, Gran Caracas) · Banco de Venezuela + 3 sindicatos (NFC, anunciado) · app del IFE (tren).</p>
+      <p style="margin-top:12px;font-size:20px"><b>Lo que nadie cubre:</b> un saldo de pasajes ya pagados en USDC, con una prueba que el chofer puede creer.</p>
+      <p class="src" style="margin-top:10px">Fuentes: pitch/FUENTES.md</p>
+    </div>
+  </div>
+</section>
+
+<!-- 9 · Hoja de ruta -->
+<section class="slide" data-title="Hoja de ruta">
+  <div class="kicker">Hoja de ruta</div>
+  <h2>Primero que funcione. Después, que llegue a todos.</h2>
+  <div class="road">
+    <div class="stop now"><div class="dot"></div><div><h3>MVP <span class="tag verde">hoy</span></h3><p>Plan en USDC · pago por QR · aviso al chofer</p></div></div>
+    <div class="stop"><div class="dot"></div><div><h3>SMS sin internet</h3><p>PIN + código de un solo uso + tope aprobado</p></div></div>
+    <div class="stop"><div class="dot"></div><div><h3>Coco Wallet</h3><p>Coco firma, Solana verifica</p></div></div>
+    <div class="stop"><div class="dot"></div><div><h3>Coros de lucha</h3><p>Pasajes regalados, con tope semanal</p></div></div>
+    <div class="stop"><div class="dot"></div><div><h3>Flotas</h3><p>Panel de cooperativa, cierre del día</p></div></div>
+  </div>
+  <p class="foot small">Solo el MVP se muestra funcionando en el video; el resto es plan.</p>
+</section>
+
+<!-- 10 · Equipo + pedido -->
+<section class="slide" data-title="Equipo y pedido">
+  <div class="kicker">Equipo y pedido</div>
+  <h2>Hecho en Venezuela, para la parada de la esquina</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Equipo</h3>
+      <p>PangaPangaDKF — producto y negocio. Ya tiene un bot de pedidos <b>en producción con clientes reales</b> y <b>Pago Local</b> (Anchor en devnet + app Android), reutilizados aquí.</p>
+    </div>
+    <div class="card" style="border-color:var(--terra)">
+      <h3>Lo que pedimos</h3>
+      <ul class="clean">
+        <li>Su voto en Main.</li>
+        <li>Presentación con una cooperativa de transporte para un piloto.</li>
+        <li>Mentoría en pagos sobre Solana.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="foot"><b style="font-size:28px">Pasaje:</b> <span style="font-size:24px">el pasajero paga en 2 segundos y el chofer cobra seguro.</span> <span class="small">· <a href="https://github.com/PangaPangaDKF/pasaje">github.com/PangaPangaDKF/pasaje</a> · <a href="https://pasaje-sigma.vercel.app">pasaje-sigma.vercel.app</a></span></p>
+</section>
+
+</div></div>
+<div id="bar"><button id="prev" aria-label="Anterior">‹</button><span id="count">1 / 10</span><button id="next" aria-label="Siguiente">›</button></div>
+<script>
+(function(){
+  var slides=[].slice.call(document.querySelectorAll('.slide'));
+  var stage=document.getElementById('stage'), count=document.getElementById('count');
+  var portrait=window.matchMedia('(max-aspect-ratio: 1/1)');
+  var i=0;
+  function fromHash(){var n=parseInt((location.hash||'').replace('#',''),10);return n>=1&&n<=slides.length?n-1:0}
+  function show(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach(function(s,k){s.classList.toggle('on',k===i)});
+    count.textContent=(i+1)+' / '+slides.length;
+    if(location.hash!=='#'+(i+1)) history.replaceState(null,'','#'+(i+1));
+    document.title='Pasaje · '+slides[i].getAttribute('data-title');
+    window.scrollTo(0,0);
+  }
+  function fit(){
+    if(portrait.matches){stage.style.transform='none';return}
+    var s=Math.min((window.innerWidth-24)/1280,(window.innerHeight-80)/720);
+    stage.style.transform='scale('+s+')';
+  }
+  document.addEventListener('keydown',function(e){
+    var k=e.key;
+    if(k==='ArrowRight'||k==='PageDown'||k===' '){e.preventDefault();show(i+1)}
+    else if(k==='ArrowLeft'||k==='PageUp'){e.preventDefault();show(i-1)}
+    else if(k==='Home'){show(0)} else if(k==='End'){show(slides.length-1)}
+  });
+  document.getElementById('prev').onclick=function(){show(i-1)};
+  document.getElementById('next').onclick=function(){show(i+1)};
+  var x0=null;
+  document.addEventListener('touchstart',function(e){x0=e.touches[0].clientX},{passive:true});
+  document.addEventListener('touchend',function(e){if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;
+    if(Math.abs(dx)>60){show(dx<0?i+1:i-1)} x0=null},{passive:true});
+  window.addEventListener('hashchange',function(){show(fromHash())});
+  window.addEventListener('resize',fit);
+  if(portrait.addEventListener) portrait.addEventListener('change',fit);
+  fit(); show(fromHash());
+})();
+</script>
+</body>
+</html>
