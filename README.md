@@ -13,7 +13,7 @@ screenshot cannot fake. No internet? The rider pays with a signed **SMS**.
 
 ## Try it (devnet, no real money)
 
-- Live app: **https://pasaje-sigma.vercel.app** · judges' guide: **[/jueces](https://pasaje-sigma.vercel.app/jueces)**
+- Live app: **https://pasaje-sigma.vercel.app/landing** · judges' guide: **[/jueces](https://pasaje-sigma.vercel.app/jueces)**
 - Driver screen (Unit 14): [/chofer/14](https://pasaje-sigma.vercel.app/chofer/14) · pay Unit 14: [/pagar/14](https://pasaje-sigma.vercel.app/pagar/14)
 - Program: [`27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn`](https://explorer.solana.com/address/27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn?cluster=devnet) (devnet)
 - Test USDC mint (ours, devnet): `EGKsg3rAe1pnRsSRSwNebVSBZwkQspM8SFrW4ZLgfPkJ`
@@ -21,7 +21,7 @@ screenshot cannot fake. No internet? The rider pays with a signed **SMS**.
 `/jueces` walks you through 4 steps: **1)** sign in with email or Google (Pollar), **2)** one Pollar button creates
 your wallet, claims the one-time test kit (5 devnet USDC) and buys the 25-fare plan, **3)** pay Unit 14, **4)** watch
 `/chofer/14` light up. Open the driver page on a second device to see it live. Pasaje is not self-custody: riders buy
-their plan only through Pollar (email/Google) or Coco Wallet; fares are prepaid in USDC.
+their plan through Pollar (email/Google); fares are prepaid in USDC. A Coco Wallet path is built and waits for the mini-app registration.
 
 > The services run on the team's PC behind a Cloudflare tunnel; the Vercel page proxies `/psj/*` to it. If the page says
 > the backend is unreachable, the PC is restarting — ping us.
@@ -33,7 +33,7 @@ Rider phone (Next.js on Vercel)                         Driver phone: /chofer/14
    │ scan QR /pagar/14 → sign pay_fare (prepaid)             ▲ SSE card + vibration (poll /today every 4 s as backstop)
    ▼                                                          │
 relayer :8787 ── pays the network fee from an on-chain ──► Solana devnet ── FarePaid event ──► notifier :8791
-                  gas pool (daily cap, simulated first)      Anchor program `pasaje`            (onLogs → SSE, Telegram,
+                  gas pool (daily cap, simulated first)      Anchor program `pasaje`            (onLogs → SSE; Telegram opt.,
 api :8790   plans, fare table by route type, payment rails (Solana / Pollar / Coco),                                       payments sink)
             quotes, offline (SMS) payment builder, live Bs/USD rate (Firecrawl) + alerts
 sms-gateway :8792  carrier simulator: "PSJ unidad 14 <k> <signature>" → sms_pay_fare; bills each SMS via x402

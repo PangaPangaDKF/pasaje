@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pasaje · Pitch</title>
-<meta name="description" content="Pasaje: paga el pasaje con un QR en 2 segundos y el chofer recibe un aviso verificado en Solana. Prototipo en devnet.">
+<meta name="description" content="Pasaje: paga el pasaje con un QR en segundos y el chofer recibe un aviso verificado en Solana. Prototipo en devnet.">
 <style>
 :root{
   --bg:#efe6d6; --paper:#fbf6ec; --ink:#2b2118; --muted:#6f5f4f; --line:#e2d5bf;
@@ -115,7 +115,7 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
     <div>
       <div class="kicker">Dev3pack Solana University Hackathon · 2026</div>
       <h1>Pasaje</h1>
-      <p class="lead">El pasajero paga en <b>2 segundos</b>.<br>El chofer <b>cobra seguro</b>.</p>
+      <p class="lead">El pasajero paga en <b>segundos</b>.<br>El chofer <b>cobra seguro</b>.</p>
       <p class="scene">7:00 a.m., Petare. El chofer frena en el semáforo y revisa el teléfono: ¿de verdad le llegó el Pago Móvil del que acaba de subir? ¿O era un capture falso?</p>
       <p class="small" style="margin-top:22px">Prototipo en Solana devnet · sin dinero real</p>
     </div>
@@ -143,8 +143,7 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
     <div class="card"><div class="big">+Bs. 20</div><p>de recargo por pagar con Pago Móvil en Maturín: "a veces la gente no paga".</p>
       <p class="src">eldiario.com/2026/09/10/cobro-adicional-transporte-maturin</p></div>
   </div>
-  <p class="foot muted">Y la estafa del <b>capture falso</b> de Pago Móvil ya llega a la policía (Zulia, oct-2026).
-    <span class="src">prensamercosur.org/2026/10/17/detenido-en-zulia-por-estafar-a-comercios-con-pagos-moviles-falsos</span></p>
+  <p class="foot muted">Y el <b>capture falso</b> de Pago Móvil es un riesgo conocido para el chofer.</p>
 </section>
 
 <!-- 3 · Solución -->
@@ -152,7 +151,7 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
   <div class="kicker">La solución</div>
   <h2>Un saldo de pasajes en tu teléfono</h2>
   <div class="grid g3">
-    <div class="card"><div class="num">1</div><h3>Compra tu plan</h3><p>En USDC, entrando con correo o Google (Pollar) o con Coco Wallet. La app siempre dice: <b>"te quedan 25 pasajes"</b>.</p></div>
+    <div class="card"><div class="num">1</div><h3>Compra tu plan</h3><p>En USDC, entrando con correo o Google (Pollar). La app siempre dice: <b>"te quedan 25 pasajes"</b>.</p></div>
     <div class="card"><div class="num">2</div><h3>Escanea y paga</h3><p>QR impreso de la unidad → un toque → <b>"te quedan 24"</b>. Tu pasaje ya está pagado: no pagas nada más.</p></div>
     <div class="card" style="border-color:var(--verde);background:var(--verde-soft)"><div class="num" style="background:var(--verde)">3</div><h3>El chofer lo ve al instante</h3><p>Tarjeta verde + vibración: <b>"Pasaje recibido · Unidad 14"</b>. Confirmado en Solana, no un capture.</p></div>
   </div>
@@ -164,9 +163,9 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
   <div class="kicker">El flujo del MVP (devnet)</div>
   <h2>Comprar → pagar → aviso al chofer</h2>
   <div class="grid g3">
-    <div><img class="shot" style="padding:0;object-fit:cover" src="img/pagar.png" alt="Vas a pagar · Unidad 14 · Tienes 25 pasajes"><p class="shot-cap">1 · Escanea el QR y toca Pagar</p></div>
-    <div><img class="shot" style="padding:0;object-fit:cover" src="img/pagado.png" alt="¡Pasaje pagado! Te quedan 24 pasajes"><p class="shot-cap">2 · Pagado: te quedan 24</p></div>
-    <div><img class="shot" style="padding:0;object-fit:cover;border-color:var(--verde)" src="img/aviso.png" alt="Notificación Pasaje recibido · Unidad 14"><p class="shot-cap">3 · Al chofer le llega el aviso (~1 s)</p></div>
+    <div><img class="shot" style="padding:0;object-fit:cover" src="/pitch/img/pagar.png" alt="Vas a pagar · Unidad 14 · Tienes 25 pasajes"><p class="shot-cap">1 · Escanea el QR y toca Pagar</p></div>
+    <div><img class="shot" style="padding:0;object-fit:cover" src="/pitch/img/pagado.png" alt="¡Pasaje pagado! Te quedan 24 pasajes"><p class="shot-cap">2 · Pagado: te quedan 24</p></div>
+    <div><img class="shot" style="padding:0;object-fit:cover;border-color:var(--verde)" src="/pitch/img/aviso.png" alt="Notificación Pasaje recibido · Unidad 14"><p class="shot-cap">3 · Al chofer le llega el aviso (~1 s)</p></div>
   </div>
   <p class="foot small">Capturas reales de la app pública (devnet) · Programa: <a href="https://explorer.solana.com/address/27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn?cluster=devnet">27kAs8Sq…dTHn</a></p>
 </section>
@@ -175,8 +174,8 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 <section class="slide" data-title="Cómo funciona">
   <div class="kicker">Cómo funciona</div>
   <h2>Un programa propio en Solana, pasajes ya pagados en USDC</h2>
-  <div class="rails"><span class="small"><b>Rieles para comprar el plan</b> (diseño; en la demo solo el que funcione):</span>
-    <span class="rail">Pollar (correo / Google)</span><span class="rail">Coco Wallet</span><span class="rail">Bolívares (próximamente)</span></div>
+  <div class="rails"><span class="small"><b>Formas de comprar el plan:</b></span>
+    <span class="rail">Pollar (correo / Google)</span><span class="rail">Coco Wallet (en camino)</span><span class="rail">Bolívares (próximamente)</span></div>
   <div class="arch">
     <div class="box"><h3>Pasajero</h3><p>Web en el teléfono. Firma el pago con sus pasajes en USDC.</p></div>
     <div class="arrow">→</div>
@@ -244,8 +243,8 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
   <div class="kicker">Hoja de ruta</div>
   <h2>Primero que funcione. Después, que llegue a todos.</h2>
   <div class="road">
-    <div class="stop now"><div class="dot"></div><div><h3>MVP <span class="tag verde">hoy</span></h3><p>Plan en USDC · pago por QR · aviso al chofer</p></div></div>
-    <div class="stop"><div class="dot"></div><div><h3>SMS sin internet</h3><p>PIN + código de un solo uso + tope aprobado</p></div></div>
+    <div class="stop now"><div class="dot"></div><div><h3>MVP <span class="tag verde">hoy</span></h3><p>Plan en USDC · pago por QR · aviso al chofer · pago sin internet por SMS</p></div></div>
+    <div class="stop"><div class="dot"></div><div><h3>Operadora SMS real</h3><p>Hoy el SMS sin internet pasa por un simulador</p></div></div>
     <div class="stop"><div class="dot"></div><div><h3>Coco Wallet</h3><p>Coco firma, Solana verifica</p></div></div>
     <div class="stop"><div class="dot"></div><div><h3>Coros de lucha</h3><p>Pasajes regalados, con tope semanal</p></div></div>
     <div class="stop"><div class="dot"></div><div><h3>Flotas</h3><p>Panel de cooperativa, cierre del día</p></div></div>
@@ -271,7 +270,7 @@ th{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
       </ul>
     </div>
   </div>
-  <p class="foot"><b style="font-size:28px">Pasaje:</b> <span style="font-size:24px">el pasajero paga en 2 segundos y el chofer cobra seguro.</span> <span class="small">· <a href="https://github.com/PangaPangaDKF/pasaje">github.com/PangaPangaDKF/pasaje</a> · <a href="https://pasaje-sigma.vercel.app">pasaje-sigma.vercel.app</a></span></p>
+  <p class="foot"><b style="font-size:28px">Pasaje:</b> <span style="font-size:24px">el pasajero paga en segundos y el chofer cobra seguro.</span> <span class="small">· <a href="https://github.com/PangaPangaDKF/pasaje">github.com/PangaPangaDKF/pasaje</a> · <a href="https://pasaje-sigma.vercel.app">pasaje-sigma.vercel.app</a></span></p>
 </section>
 
 </div></div>

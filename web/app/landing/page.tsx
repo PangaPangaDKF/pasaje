@@ -7,7 +7,7 @@ import s from "./landing.module.css";
 const SITE = "https://pasaje-sigma.vercel.app";
 const GITHUB = "https://github.com/PangaPangaDKF/pasaje";
 const PROGRAM = "27kAs8SqqeMek7KoZTas5WpDhFtLHCdD6VaXnNhxdTHn";
-const TITLE = "Pasaje · paga el pasaje en 2 segundos";
+const TITLE = "Pasaje · paga el pasaje con un toque";
 const DESCRIPTION =
   "Pasaje App elimina el efectivo y el lento Pago Móvil en autobuses: prepaga con Solana y paga por QR, incluso sin internet. Demo en Solana devnet.";
 
@@ -39,7 +39,7 @@ const STEPS = [
     pos: "50% 100%",
     alt: "Pantalla de Pasaje: ¡Plan comprado! +25 pasajes, con enlace al explorador de Solana devnet",
     title: "Compra tu plan",
-    text: "Entras con correo o Google (Pollar) o con Coco Wallet, y compras un plan de pasajes. La app siempre te dice cuántos te quedan.",
+    text: "Entras con correo o Google (Pollar) y compras un plan de pasajes en USDC. La app siempre te dice cuántos te quedan.",
   },
   {
     img: "/landing/4-pagado.png",
@@ -84,7 +84,7 @@ export default function LandingPage() {
               Hoy el chofer revisa el Pago Móvil a mano mientras maneja, y existen las capturas falsas.
             </p>
             <h1 id="hero-title" className={s.h1}>
-              Paga el pasaje en <span className={s.grad}>2&nbsp;segundos</span>.
+              Paga el pasaje con <span className={s.grad}>un toque</span>.
             </h1>
             <p className={s.lead}>
               Pasaje App elimina el efectivo y el lento Pago Móvil en autobuses: prepaga con Solana y paga por QR, incluso sin internet.
@@ -196,9 +196,44 @@ export default function LandingPage() {
           </ul>
         </section>
 
+        <section className={s.section} aria-labelledby="video">
+          <h2 id="video" className={s.h2}>
+            Mírala funcionando (1 minuto)
+          </h2>
+          <p className={s.p}>
+            Primero la parada de todos los días; después, la app real paso a paso: pagas con el QR y al chofer le llega el
+            aviso. Las escenas de la parada son una dramatización; las pantallas de la app son reales.
+          </p>
+          <video
+            src="/video/pasaje.mp4"
+            poster="/video/poster.jpg"
+            controls
+            playsInline
+            preload="none"
+            style={{ display: "block", width: "100%", maxWidth: 360, margin: "24px auto 0", borderRadius: 24 }}
+          />
+        </section>
+
+        <section className={s.section} aria-labelledby="probar">
+          <h2 id="probar" className={s.h2}>
+            Cómo probarla tú (4 pasos, sin dinero real)
+          </h2>
+          <ol className={s.p} style={{ lineHeight: 1.7, paddingLeft: 22 }}>
+            <li><b>Entra con correo o Google</b> (Pollar) en la guía de jueces.</li>
+            <li><b>Un botón</b> crea tu billetera, te da el kit de prueba (5 USDC de devnet, sin valor real) y compra el plan de 25 pasajes.</li>
+            <li><b>Paga el pasaje de la Unidad 14</b> con un toque.</li>
+            <li><b>Abre la pantalla del chofer</b> (<a href="/chofer/14">/chofer/14</a>) en otra pestaña o teléfono y mira llegar «Pasaje recibido».</li>
+          </ol>
+          <div className={s.ctas}>
+            <a className={`${s.btn} ${s.btnPrimary}`} href="/jueces">
+              Empezar la guía de jueces
+            </a>
+          </div>
+        </section>
+
         <section className={`${s.section} ${s.final}`} aria-labelledby="final">
           <h2 id="final" className={s.h2}>
-            El pasajero paga en dos segundos. El chofer cobra seguro.
+            El pasajero paga con un toque. El chofer cobra seguro.
           </h2>
           <div className={s.ctas}>
             <a className={`${s.btn} ${s.btnPrimary}`} href="/jueces">

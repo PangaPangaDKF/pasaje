@@ -21,7 +21,7 @@ pay a fare the rider did not sign. The delegate/PIN path (sms-gateway) stays as 
 4. **Backend (coordinator):** looks up rider + nonce_k (its stored nonce value), rebuilds the SAME message bytes,
    verifies the rider's signature against those bytes (never accepts a different message), adds the relayer
    signature (fee payer + nonce authority), checks `verifySignatures()`, submits, confirms.
-5. **Notify:** driver gets the FarePaid notification (notifier SSE/Telegram/Coco); rider gets an SMS "Pasaje pagado a
+5. **Notify:** driver gets the FarePaid notification (notifier SSE; Telegram/Coco optional); rider gets an SMS "Pasaje pagado a
    Unidad 14. Te quedan N. Pagos offline disponibles: K-1." The used nonce advanced → that slot must be refreshed
    online (new nonce value) before reuse.
 
