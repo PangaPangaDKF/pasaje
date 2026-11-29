@@ -64,7 +64,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
 
   useEffect(() => setOrigin(window.location.origin), []);
   useEffect(() => {
-    pasajeApi(API_BASE).unit(unitName).then(setUnit, (e) => setUnitErr(messageFor(e)));
+    pasajeApi(API_BASE).unit(unitName).then(setUnit, (e) => setUnitErr(messageFor(e, "carga")));
   }, [unitName]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -102,7 +102,8 @@ export function DriverPanel({ unitName }: { unitName: string }) {
     const loadToday = () => fetch(`${base}/today`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { fares?: unknown[] } | null) => {
-        if (!d?.fares) return;
+        // a non-OK answer (e.g. a 502 from the Vercel proxy) is not "live" (audit H5)
+        if (!d?.fares) { if (stale()) setLive("reconnecting"); return; }
         lastOk = Date.now();
         setLive("live");
         const list = d.fares
@@ -137,6 +138,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
     es.addEventListener("pasaje", (e) => {
       const p = parseFarePayload((e as MessageEvent).data);
       if (!p) return;
+      lastOk = Date.now();
       const card = toFareCard(p, { simulated: simRef.current });
       setCards((cur) => {
         const next = addCard(cur, card);
@@ -208,7 +210,7 @@ export function DriverPanel({ unitName }: { unitName: string }) {
           });
         }
       })
-      .catch((e) => setRedeem({ s: "error", text: messageFor(e) }));
+      .catch((e) => setRedeem({ s: "error", text: messageFor(e, "cobro") }));
     return null;
   }
 

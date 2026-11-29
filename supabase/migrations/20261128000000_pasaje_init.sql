@@ -116,6 +116,7 @@ create table if not exists public.rate_history (
   observed_at timestamptz not null default now()
 );
 alter table public.rate_history enable row level security;
+drop policy if exists "rate history is public" on public.rate_history;
 create policy "rate history is public" on public.rate_history for select using (true);
 
 create table if not exists public.rate_alerts (

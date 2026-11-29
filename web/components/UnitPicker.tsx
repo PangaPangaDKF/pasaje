@@ -25,7 +25,7 @@ export function UnitPicker({ onPick, units }: { onPick: (unitName: string) => vo
         (l) => alive && setList(l),
         (e) => {
           if (!alive) return;
-          setErr(e instanceof PasajeError && e.status === 404 ? "Este servidor todavía no publica la lista de unidades." : messageFor(e));
+          setErr(e instanceof PasajeError && e.status === 404 ? "Este servidor todavía no publica la lista de unidades." : messageFor(e, "carga"));
           setList([]);
         },
       );

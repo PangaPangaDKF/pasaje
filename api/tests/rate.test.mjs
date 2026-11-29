@@ -106,3 +106,19 @@ test("HTTP: GET /rate, subscribe, read inbox, turn off", async () => {
     assert.equal((await fetch(`${base}/rate/alerts/${SOL_OWNER}`)).status, 404);
   } finally { srv.close(); }
 });
+
+test("audit H4: a raw source error (command line, stderr) never reaches the public answer; it goes to the log", async () => {
+  const raw = "Command failed: firecrawl-local scrape --browser never /home/someone/secret-path stderr: boom";
+  const logged = [];
+  let t = 0, ok = false;
+  const sources = { firecrawl: async () => { if (ok) return LIVE; throw new Error(raw); }, fetch: async () => { throw new Error("HTTP 503"); } };
+  const svc = createRateService({ sources, nowMs: () => t, ttlMs: 1000, log: (m) => logged.push(m) });
+  await assert.rejects(svc.latest(), (e) => e instanceof RateError && !/Command failed|secret-path|HTTP 503/.test(e.message));
+  assert.ok(logged.some((m) => m.includes("Command failed") && m.includes("HTTP 503")), "detail kept in the log");
+  ok = true; t = 2000;
+  await svc.latest();
+  ok = false; t = 4000;
+  const b = await svc.latest();
+  assert.ok(b.oficial, "last good value still served");
+  assert.ok(b.warning && !/Command failed|secret-path|HTTP/.test(b.warning), `public warning is fixed text: ${b.warning}`);
+});

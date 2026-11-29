@@ -152,7 +152,7 @@ export function buildDeps({ reader, relayer = httpRelayer(), operatorKeypair = n
     pollarRail({ reader, operator, verifyTx, nowS }),
   ]);
   const alerts = createAlertBook({ file: dataDir ? path.join(dataDir, "rate-alerts.json") : null });
-  const rate = createRateService({ sources: rateSources ?? defaultSources(), onUpdate: (r) => { const f = alerts.evaluate(r); if (f.length) log.info("rate alerts fired", f.length); } });
+  const rate = createRateService({ sources: rateSources ?? defaultSources(), log: (m) => log.error("rate source", m), onUpdate: (r) => { const f = alerts.evaluate(r); if (f.length) log.info("rate alerts fired", f.length); } });
   const fares = createFareService({ rate, ...(fareScrape ? { scrape: fareScrape } : {}) });
   return { intents, rails, relayer, operator, offline, rate, alerts, fares, cocoLink, cocoDemo };
 }

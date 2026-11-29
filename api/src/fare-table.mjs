@@ -33,7 +33,7 @@ const r2 = (x) => Math.round(x * 100) / 100;
 export const efectivo = (bs) => Math.round(bs / 10) * 10;
 
 export function tramoSuburbano(km) {
-  if (typeof km !== "number" || !Number.isFinite(km) || km <= 0 || km > MAX_KM) throw new FareError(`km inválido (1 a ${MAX_KM})`);
+  if (typeof km !== "number" || !Number.isFinite(km) || km <= 0 || km > MAX_KM) throw new FareError(`km inválido (mayor que 0 y hasta ${MAX_KM})`);
   const i = Math.min(Math.ceil(km / 10), 10) - 1;
   return { n: i + 1, ...TRAMOS_SUBURBANOS[i] };
 }

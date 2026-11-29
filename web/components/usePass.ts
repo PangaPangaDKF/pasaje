@@ -27,7 +27,7 @@ export function usePass(owner: string | null) {
         /* storage blocked */
       }
     } catch (e) {
-      setError(messageFor(e));
+      setError(messageFor(e, "carga"));
       try {
         const raw = localStorage.getItem(lastKey(owner));
         if (raw) {

@@ -75,7 +75,7 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
   const planButtons = inCoco || testMode;
 
   useEffect(() => {
-    api.rails().then((r) => setRails(r.rails), (e) => setRailsErr(messageFor(e)));
+    api.rails().then((r) => setRails(r.rails), (e) => setRailsErr(messageFor(e, "carga")));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -93,7 +93,7 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
       setStep({ s: "demo-done", fares: r.fares, sig: r.signature, simulated: r.simulated, duplicate: r.duplicate, cluster: r.cluster || cluster });
       onBought();
     } catch (e) {
-      setStep({ s: "error", msg: messageFor(e) });
+      setStep({ s: "error", msg: messageFor(e, "compra") });
     }
   }
 
@@ -104,7 +104,7 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
       const order: Order = inCoco ? { rail: "coco", o: await api.cocoOrder(signer.publicKey, n) } : { rail: "solana", o: await api.buyIntent(signer.publicKey, n) };
       setStep({ s: "review", order });
     } catch (e) {
-      setStep({ s: "error", msg: messageFor(e) });
+      setStep({ s: "error", msg: messageFor(e, "compra") });
     }
   }
 
@@ -146,7 +146,7 @@ export function BuySheet({ signer, cluster = "", onClose, onBought }: { signer: 
       }
       setStep({ s: "done", order, evmHash: hash, pending: true });
     } catch (e) {
-      setStep({ s: "error", msg: messageFor(e) });
+      setStep({ s: "error", msg: messageFor(e, "compra") });
     }
   }
 

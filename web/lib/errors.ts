@@ -19,14 +19,25 @@ export class PasajeError extends Error {
  *  codes, lamports or stack on screen; e.g. the relayer refusing a wallet-injected priority fee). */
 export const PAY_FAIL = "No se pudo completar el pago. No se te cobró nada. Intenta de nuevo.";
 
+/** What was being done when it failed. Only a fare payment (relayed tx that did not land) may promise "no se cobró";
+ *  a purchase can fail AFTER the money moved (e.g. Pollar paid, confirm failed), so it never promises that. */
+export type FailContext = "pago" | "compra" | "carga" | "cobro" | "operacion";
+export const FAIL_TEXT: Record<FailContext, string> = {
+  pago: PAY_FAIL,
+  compra: "No se pudo completar la compra. Antes de repetirla, revisa si se te cobró.",
+  carga: "No se pudo cargar la información. Intenta de nuevo en un momento.",
+  cobro: "No se pudo cobrar ese pago. Intenta de nuevo.",
+  operacion: "No se pudo completar la operación. Intenta de nuevo.",
+};
+/** Codes whose only friendly text is the generic one for the current action. */
+const GENERIC = new Set(["PRIORITY_FEE_CAP", "COMPUTE_BUDGET", "INTERNAL"]);
+
 /** A failure whose message is ALREADY plain Spanish written for the rider (shown as is). */
 export function userError(text: string): PasajeError {
   return new PasajeError("http", "USER_TEXT", text);
 }
 
 const BY_CODE: Record<string, string> = {
-  PRIORITY_FEE_CAP: PAY_FAIL,
-  COMPUTE_BUDGET: PAY_FAIL,
   UNIT_NOT_FOUND: "Esa unidad no está registrada en Pasaje.",
   UNIT_INACTIVE: "Esa unidad no está activa ahora mismo.",
   BAD_UNIT_NAME: "El nombre de la unidad no es válido.",
@@ -41,7 +52,6 @@ const BY_CODE: Record<string, string> = {
   BAD_OWNER: "La dirección de la billetera no es válida.",
   BAD_FARES: "Cantidad de pasajes no válida.",
   KIND_MISMATCH: "Tu plan no corresponde a esta billetera.",
-  INTERNAL: "Error interno del servidor. No se cobró nada.",
   NOT_FOUND: "Esta función todavía no está activa en el servidor de Pasaje (próximamente).",
   HTTP_404: "Esta función todavía no está activa en el servidor de Pasaje (próximamente).",
   INTENT_EXPIRED: "La firma venció. Vuelve a intentarlo.",
@@ -55,7 +65,8 @@ const BY_CODE: Record<string, string> = {
   UNKNOWN_SLOT: "Ese turno sin internet no existe o ya se usó.",
 };
 
-export function messageFor(e: unknown): string {
+export function messageFor(e: unknown, ctx: FailContext = "pago"): string {
+  const fallback = FAIL_TEXT[ctx];
   if (e instanceof PasajeError) {
     if (e.kind === "offline") return "Sin conexión con el servidor de Pasaje. Revisa tu internet e intenta de nuevo.";
     if (e.kind === "rejected") return "Cancelaste la firma en tu billetera. No se cobró nada.";
@@ -64,9 +75,10 @@ export function messageFor(e: unknown): string {
     if (e.kind === "wallet") return e.code !== "WALLET_ERROR" && e.message && !e.message.includes(e.code) ? e.message : "Tu billetera no pudo firmar. No se cobró nada.";
     // SPL Token error 1 = insufficient funds (the usual cause: not enough test USDC for the plan)
     if (e.code === "SIMULATION_FAILED" && /"Custom":1\}/.test(e.message)) return "No tienes USDC suficientes para este plan. Reclama tu kit de prueba (🎁) o recarga USDC y vuelve a intentar. No se cobró nada.";
-    return BY_CODE[e.code] ?? PAY_FAIL;
+    if (GENERIC.has(e.code)) return fallback;
+    return BY_CODE[e.code] ?? fallback;
   }
-  return PAY_FAIL;
+  return fallback;
 }
 
 /** Classify a wallet signing error (user rejection vs other). */

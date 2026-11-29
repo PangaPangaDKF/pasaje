@@ -100,7 +100,7 @@ export function useOfflineKit(signer: Signer) {
         saveKit(s, next);
         reload();
       } catch (e) {
-        setError(messageFor(e));
+        setError(messageFor(e, "operacion"));
       } finally {
         setBusy(false);
       }
@@ -123,7 +123,7 @@ export function useOfflineKit(signer: Signer) {
       setLastDelegateOwner((o) => (o === owner ? null : o));
       reload();
     } catch (e) {
-      setError(messageFor(e));
+      setError(messageFor(e, "operacion"));
     } finally {
       setBusy(false);
     }

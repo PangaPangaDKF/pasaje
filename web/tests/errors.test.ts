@@ -44,3 +44,14 @@ test("hidden test mode: only ?modo=prueba or this tab's memory turns it on", () 
   assert.equal(testModeFrom("?comprar=1", "1"), true);
   assert.equal(testModeFrom("?modo=otro", "0"), false);
 });
+
+test("only a fare payment may promise 'no se cobró'; a purchase can fail after the money moved (Pollar paid, confirm failed)", () => {
+  const unknown = new PasajeError("http", "SOMETHING_NEW", "boom", 500);
+  for (const e of [unknown, new PasajeError("http", "INTERNAL", "x", 500), new PasajeError("http", "PRIORITY_FEE_CAP", "x", 400), new Error("x")]) {
+    assert.doesNotMatch(messageFor(e, "compra"), /no se (te )?cobró/i);
+    assert.match(messageFor(e, "compra"), /compra/);
+    assert.doesNotMatch(messageFor(e, "carga"), /pago|cobró/i);
+  }
+  assert.equal(messageFor(unknown), PAY_FAIL);
+  assert.equal(messageFor(new PasajeError("http", "NOT_ENOUGH_FARES", "x", 400), "carga"), "No te quedan pasajes suficientes. Compra un plan.");
+});

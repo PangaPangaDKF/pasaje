@@ -31,7 +31,7 @@ export function PayFlow({ unitName }: { unitName: string }) {
 
   const loadUnit = useCallback(() => {
     setUnitErr(null);
-    pasajeApi(API_BASE).unit(unitName).then(setUnit, (e) => setUnitErr(messageFor(e)));
+    pasajeApi(API_BASE).unit(unitName).then(setUnit, (e) => setUnitErr(messageFor(e, "carga")));
   }, [unitName]);
   useEffect(loadUnit, [loadUnit]);
 

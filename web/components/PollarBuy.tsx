@@ -58,7 +58,7 @@ function Flow({ owner, onDone }: { owner: string; onDone: () => void }) {
       setStep("done");
       onDone();
     } catch (e) {
-      setErr(messageFor(e));
+      setErr(messageFor(e, "compra"));
     } finally {
       running.current = false;
     }

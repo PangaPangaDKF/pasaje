@@ -153,7 +153,7 @@ export default function LandingPage() {
             <p className={s.p}>
               ¿Te quedaste sin datos? Pagas con un SMS desde la app normal de mensajes. El mensaje lleva una firma que el
               programa de Solana verifica antes de cobrar, con un tope que el pasajero aprobó antes con internet (4
-              pasajes al día).
+              pasajes al día por defecto; el programa nunca deja pasar de 20).
             </p>
             <p className={s.note}>En la demo, el operador de SMS es un simulador.</p>
           </div>

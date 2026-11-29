@@ -62,7 +62,11 @@ export function defaultSources({ url = RATE_URL, bin = process.env.FIRECRAWL_LOC
 }
 
 /** Cached rate with guards. latest() never throws once a good value exists; onUpdate(rates) runs after each good read. */
-export function createRateService({ sources = defaultSources(), nowMs = Date.now, ttlMs = 600_000, maxJumpPct = 15, onUpdate = null } = {}) {
+/** Public text when no source answered. The raw cause (execFile command line, stderr, HTTP codes) goes to the log only:
+ *  it reached /rate and /tarifas before (audit H4, 2026-11-28). */
+export const RATE_FAIL_TEXT = "no pude leer la tasa ahora; se usa la última buena";
+
+export function createRateService({ sources = defaultSources(), nowMs = Date.now, ttlMs = 600_000, maxJumpPct = 15, onUpdate = null, log = null } = {}) {
   let good = null, at = -Infinity, warning = null, inflight = null;
   async function read() {
     const errors = [];
@@ -76,7 +80,9 @@ export function createRateService({ sources = defaultSources(), nowMs = Date.now
         if (e instanceof RateError && /salto/.test(e.message)) throw e; // a guard refusal is final, not a reason to try another source
       }
     }
-    throw new RateError(`no pude leer la tasa (${errors.join("; ")})`);
+    const err = new RateError(RATE_FAIL_TEXT);
+    err.detail = errors.join("; ");
+    throw err;
   }
   async function refresh() {
     try {
@@ -84,8 +90,10 @@ export function createRateService({ sources = defaultSources(), nowMs = Date.now
       good = r; warning = null;
       if (onUpdate) { try { await onUpdate(r); } catch { /* alerts must never break the rate */ } }
     } catch (e) {
-      warning = e.message;
-      if (!good) throw e;
+      const guard = e instanceof RateError && /salto/.test(e.message); // our own plain-Spanish refusal: safe to show
+      if (log) { try { log(e.detail || e.message); } catch { /* logging must never break the rate */ } }
+      warning = guard ? e.message : RATE_FAIL_TEXT;
+      if (!good) throw guard ? e : Object.assign(new RateError(RATE_FAIL_TEXT), { detail: e.detail || e.message });
     } finally { at = nowMs(); }
   }
   return {
