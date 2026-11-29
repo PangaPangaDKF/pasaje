@@ -6,7 +6,8 @@
 # Usage (from the repo root):   flock /tmp/hack-heavy.lock scripts/local-demo.sh          # run + stop everything
 #                               KEEP=1 flock /tmp/hack-heavy.lock scripts/local-demo.sh   # leave services up (Ctrl-C stops)
 set -euo pipefail
-WORK="${PSJ_WORK:-/mnt/wsl/trabajo}"
+source "$(dirname "$0")/work-dir.sh"
+WORK="$PSJ_WORK"
 export PSJ_DATA="$WORK/psj-data"
 LEDGER="$WORK/psj-ledger"
 source "$(dirname "$0")/stack-lib.sh"

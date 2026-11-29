@@ -122,10 +122,9 @@ const DEFAULT_IDLS = [
   process.env.PASAJE_IDL,
   join(HERE, '../../anchor/target/idl/pasaje.json'),
   join(HERE, '../../anchor/client/pasaje.json'),
-  '/home/panga/hackathon-solana/pasaje/anchor/target/idl/pasaje.json',
-  '/home/panga/hackathon-solana/pasaje-lane-programa/anchor/target/idl/pasaje.json',
 ].filter(Boolean);
-const DEFAULT_WEB3_DIRS = [process.env.PASAJE_WEB3_DIR, join(HERE, '..'), '/home/panga/hackathon-solana/pago-local/relayer'].filter(Boolean);
+// web3.js from this repo's own services (a clone has no folders outside the repo; same 1.98.4 as before)
+const DEFAULT_WEB3_DIRS = [process.env.PASAJE_WEB3_DIR, join(HERE, '..'), join(HERE, '../../relayer'), join(HERE, '../../api')].filter(Boolean);
 
 export function loadWeb3(dirs = DEFAULT_WEB3_DIRS) {
   for (const d of dirs) {

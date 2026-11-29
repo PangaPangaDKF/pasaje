@@ -4,7 +4,8 @@
 # The caller sets PSJ_DATA and LEDGER before sourcing (demo-up keeps its own dirs so local-demo never wipes them).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"  # physical path: services check import.meta.url == argv[1]
-WORK="${PSJ_WORK:-/mnt/wsl/trabajo}"
+source "$(dirname "${BASH_SOURCE[0]}")/work-dir.sh"
+WORK="$PSJ_WORK"
 export PSJ_KEYS="${PSJ_KEYS:-$WORK/psj-keys}"
 export PSJ_DATA="${PSJ_DATA:-$WORK/psj-data}"
 LEDGER="${LEDGER:-$WORK/psj-ledger}"
@@ -40,7 +41,7 @@ start() {
 }
 
 stack_preflight() {
-  mountpoint -q "$WORK" || { echo "work disk $WORK not mounted (node /home/panga/MASTER_SKILL_FORGE/scripts/disk-check.mjs --montar)"; exit 2; }
+  if [ "$WORK" = /mnt/wsl/trabajo ]; then mountpoint -q "$WORK" || { echo "work disk $WORK not mounted (node $MSF/disk-check.mjs --montar)"; exit 2; }; fi
   [ -f "$SO" ] || { echo "missing $SO (build the program first)"; exit 2; }
   for svc in relayer api anchor; do [ -d "$ROOT/$svc/node_modules" ] || { echo "missing $svc/node_modules (cp -al from main)"; exit 2; }; done
   # scripts/ resolves @solana/* through anchor's node_modules (a symlink, nothing new on C:)

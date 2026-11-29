@@ -19,7 +19,8 @@ for a in "$@"; do
     *) echo "unknown option $a (see --help)"; exit 2 ;;
   esac
 done
-WORK="${PSJ_WORK:-/mnt/wsl/trabajo}"
+source "$(dirname "$0")/work-dir.sh"
+WORK="$PSJ_WORK"
 export PSJ_DATA="$WORK/psj-demo-data"
 LEDGER="$WORK/psj-demo-ledger"
 if [ "$DEVNET" = 1 ]; then
@@ -31,7 +32,6 @@ WEB_PORT="${PASAJE_WEB_PORT:-3000}"
 source "$(dirname "$0")/stack-lib.sh"
 trap stack_cleanup EXIT INT TERM
 
-MSF=/home/panga/MASTER_SKILL_FORGE/scripts
 if [ -f "$MSF/mem-check.mjs" ]; then node "$MSF/mem-check.mjs" || { echo "not enough memory for the stack now (mem-check)"; exit 2; }; fi
 if [ -f "$MSF/disk-check.mjs" ]; then node "$MSF/disk-check.mjs" --montar >/dev/null || { echo "work disk check failed (disk-check.mjs --montar)"; exit 2; }; fi
 stack_preflight
